@@ -465,7 +465,8 @@ class ScoreRepo:
         )
 
     def top(self, limit: int, *, min_score: float = 0.0, since: str | None = None,
-            exclude_applied: bool = True, stage: str = "rank") -> list[sqlite3.Row]:
+            posted_since: str | None = None, exclude_applied: bool = True,
+            stage: str = "rank") -> list[sqlite3.Row]:
         sql = """
             SELECT j.*, s.score, s.components, s.flags, s.explanation, s.matched,
                    f.signals, c.priority AS company_priority
@@ -483,6 +484,9 @@ class ScoreRepo:
         if since:
             sql += " AND j.first_seen_at >= ?"
             params.append(since)
+        if posted_since:
+            sql += " AND j.posted_at IS NOT NULL AND j.posted_at >= ?"
+            params.append(posted_since)
         sql += " ORDER BY s.score DESC LIMIT ?"
         params.append(limit)
         return self.conn.execute(sql, tuple(params)).fetchall()

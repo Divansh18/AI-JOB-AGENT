@@ -40,6 +40,13 @@ RULE_DESCRIPTIONS = {
     "content_block": "Description contains an excluded phrase",
     "too_short": "Description is too short to evaluate",
     "stale": "Posting is older than the freshness window",
+    "freshness_unknown": "Posting date is unknown during an explicit freshness-window run",
+    "non_target_role": "Role does not match the strict target software-engineering family",
+    "primary_stack_mismatch": "Role primarily requires a stack outside the candidate's target evidence",
+    "mobile_primary": "Role is primarily mobile development, outside the current target",
+    "infrastructure_primary": "Role is primarily infrastructure/operations, outside the current target",
+    "research_scientist": "Role is research/scientist-oriented rather than product software engineering",
+    "below_min_fit_score": "Final deterministic fit score is below the digest inclusion threshold",
 }
 
 

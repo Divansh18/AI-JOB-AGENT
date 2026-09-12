@@ -68,7 +68,7 @@ tr:last-child td{border-bottom:none}
       <div class="meta"><strong>{{ c.company }}</strong> · {{ c.location }} · {{ c.remote_type }} · via {{ c.source }}</div>
     </div>
     <div class="score"><b>{{ c.score }}</b><span>score</span>
-      <div style="margin-top:5px"><span class="age {% if c.age_hours < 24 %}fresh{% endif %}">{% if c.age_hours < 24 %}{{ c.age_hours|round|int }}h{% else %}{{ (c.age_hours/24)|round|int }}d{% endif %}</span></div>
+      <div style="margin-top:5px"><span class="age {% if c.age_hours < 24 %}fresh{% endif %}">{{ c.age_label }}</span></div>
     </div>
   </div>
   <div class="bar">

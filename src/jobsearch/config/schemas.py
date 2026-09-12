@@ -261,6 +261,7 @@ class LlmSettings(BaseModel):
 
 class DigestSettings(BaseModel):
     top_n: int = 20
+    min_score: float = 65.0
     aging_min_score: float = 70.0
     aging_days: int = 10
     followup_days: int = 7

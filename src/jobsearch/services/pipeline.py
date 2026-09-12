@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
@@ -18,7 +18,12 @@ from ..domain import filters as filter_engine
 from ..domain.dedupe import find_duplicates
 from ..domain.extract import extract_yoe
 from ..domain.ranking import percentile_normalize, score_job
-from ..domain.taxonomy import classify_title
+from ..domain.taxonomy import (
+    classify_title,
+    is_mid_level_title,
+    primary_role_exclusion_reason,
+    strict_target_role_match,
+)
 from ..embeddings.encoder import cosine, from_blob, get_encoder, to_blob
 from ..persistence.repositories import (
     CompanyRepo,
@@ -46,17 +51,25 @@ class StageCounts:
     filtered_out: int = 0
     passed_filters: int = 0
     ranked: int = 0
+    freshness_excluded: int = 0
+    relevance_excluded: int = 0
+    score_excluded: int = 0
     errors: int = 0
     per_source: dict = field(default_factory=dict)
     filter_histogram: dict = field(default_factory=dict)
+    rank_histogram: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
             "fetched": self.fetched, "new_jobs": self.new_jobs,
             "updated_jobs": self.updated_jobs, "duplicates": self.duplicates,
             "filtered_out": self.filtered_out, "passed_filters": self.passed_filters,
-            "ranked": self.ranked, "errors": self.errors,
+            "ranked": self.ranked, "freshness_excluded": self.freshness_excluded,
+            "relevance_excluded": self.relevance_excluded,
+            "score_excluded": self.score_excluded,
+            "errors": self.errors,
             "per_source": self.per_source, "filter_histogram": self.filter_histogram,
+            "rank_histogram": self.rank_histogram,
         }
 
 
@@ -194,16 +207,78 @@ def _embed_missing(conn, config: AppConfig, jobs) -> dict[int, np.ndarray]:
     return {jid: from_blob(blob, encoder.dim) for jid, blob in blobs.items()}
 
 
-def rank(conn, config: AppConfig, *, rerun: bool = False) -> StageCounts:
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _freshness_exclusion_reason(
+    job,
+    *,
+    now: datetime,
+    max_age_hours: int | None,
+) -> str | None:
+    """Return a per-run freshness exclusion reason without mutating hard filters."""
+    if max_age_hours is None:
+        return None
+    posted_at = _as_utc(job.posted_at)
+    if posted_at is None:
+        return "freshness_unknown"
+    cutoff = now - timedelta(hours=max_age_hours)
+    if posted_at < cutoff:
+        return "stale"
+    return None
+
+
+def _strict_relevance_exclusion_reason(job, signals: dict | None = None) -> str | None:
+    title = job.title_normalized or ""
+    title_analysis = classify_title(title)
+    if title_analysis.tier.value == "excluded":
+        return "title_role"
+    if title_analysis.is_senior:
+        return "title_seniority"
+    yoe_verdict = ((signals or {}).get("yoe") or {}).get("verdict")
+    if is_mid_level_title(title) and yoe_verdict == "unknown":
+        return "title_seniority"
+    primary_reason = primary_role_exclusion_reason(title, job.description_text)
+    if primary_reason:
+        return primary_reason
+    if not strict_target_role_match(title, job.description_text):
+        return "non_target_role"
+    return None
+
+
+def rank(conn, config: AppConfig, *, rerun: bool = False,
+         max_age_hours: int | None = None) -> StageCounts:
     """Score every job that passed the filters."""
     counts = StageCounts()
     job_repo, filter_repo = JobRepo(conn), FilterRepo(conn)
     score_repo, company_repo = ScoreRepo(conn), CompanyRepo(conn)
-    if rerun:
-        score_repo.clear("rank")
+    score_repo.clear("rank")
 
     passed_ids = set(filter_repo.passed_job_ids())
-    jobs = [j for j in job_repo.all_active(exclude_duplicates=True) if j.id in passed_ids]
+    now = datetime.now(timezone.utc)
+    exclusion_histogram: dict[str, int] = {}
+    jobs = []
+    for job in job_repo.all_active(exclude_duplicates=True):
+        if job.id not in passed_ids:
+            continue
+        row = filter_repo.get(job.id)
+        signals = json.loads(row["signals"]) if row else {}
+        reason = _freshness_exclusion_reason(job, now=now, max_age_hours=max_age_hours)
+        if reason:
+            counts.freshness_excluded += 1
+            exclusion_histogram[reason] = exclusion_histogram.get(reason, 0) + 1
+            continue
+        reason = _strict_relevance_exclusion_reason(job, signals)
+        if reason:
+            counts.relevance_excluded += 1
+            exclusion_histogram[reason] = exclusion_histogram.get(reason, 0) + 1
+            continue
+        jobs.append(job)
+    counts.filter_histogram = exclusion_histogram
+    counts.rank_histogram = exclusion_histogram.copy()
     if not jobs:
         return counts
 
@@ -218,7 +293,6 @@ def rank(conn, config: AppConfig, *, rerun: bool = False) -> StageCounts:
              else [max(0.0, min(1.0, s)) for s in sims])
 
     priorities = company_repo.priority_map()
-    now = datetime.now(timezone.utc)
     for job, norm in zip(ordered, norms):
         row = filter_repo.get(job.id)
         signals = json.loads(row["signals"]) if row else {}
@@ -227,17 +301,31 @@ def rank(conn, config: AppConfig, *, rerun: bool = False) -> StageCounts:
             semantic_norm=norm, signals=signals,
             company_priority=priorities.get(job.company_id, "normal"), now=now,
         )
+        if ranked.score < config.settings.digest.min_score:
+            counts.score_excluded += 1
+            counts.filter_histogram["below_min_fit_score"] = (
+                counts.filter_histogram.get("below_min_fit_score", 0) + 1
+            )
+            counts.rank_histogram["below_min_fit_score"] = (
+                counts.rank_histogram.get("below_min_fit_score", 0) + 1
+            )
         score_repo.save_rank(job.id, ranked, config.ranking.version)
         counts.ranked += 1
 
     Audit(conn).system("rank_complete", ranked=counts.ranked,
+                       freshness_excluded=counts.freshness_excluded,
+                       relevance_excluded=counts.relevance_excluded,
+                       score_excluded=counts.score_excluded,
+                       digest_min_score=config.settings.digest.min_score,
+                       max_age_hours=max_age_hours,
                        encoder=encoder.model_name)
     return counts
 
 
 def run_all(conn, config: AppConfig, *, skip_discover: bool = False,
             rerun: bool = False, limit_per_company: int | None = None,
-            include_aggregators: bool = True) -> StageCounts:
+            include_aggregators: bool = True,
+            max_age_hours: int | None = None) -> StageCounts:
     total = StageCounts()
     if not skip_discover:
         d = discover(conn, config, limit_per_company=limit_per_company,
@@ -247,8 +335,17 @@ def run_all(conn, config: AppConfig, *, skip_discover: bool = False,
         total.per_source = d.per_source
     total.duplicates = dedupe(conn)
     f = apply_filters(conn, config, rerun=rerun)
-    total.filtered_out, total.passed_filters = f.filtered_out, f.passed_filters
+    filter_repo = FilterRepo(conn)
+    job_repo = JobRepo(conn)
+    total.filtered_out = job_repo.count("status='filtered_out'")
+    total.passed_filters = len(filter_repo.passed_job_ids())
     total.filter_histogram = f.filter_histogram
-    r = rank(conn, config, rerun=rerun)
+    r = rank(conn, config, rerun=rerun, max_age_hours=max_age_hours)
     total.ranked = r.ranked
+    total.freshness_excluded = r.freshness_excluded
+    total.relevance_excluded = r.relevance_excluded
+    total.score_excluded = r.score_excluded
+    total.rank_histogram = r.rank_histogram
+    for rule, count in r.filter_histogram.items():
+        total.filter_histogram[rule] = total.filter_histogram.get(rule, 0) + count
     return total

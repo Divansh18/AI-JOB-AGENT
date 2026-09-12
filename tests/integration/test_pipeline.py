@@ -257,8 +257,131 @@ def test_pipeline_excludes_clear_business_support_titles_but_keeps_unusual_engin
 
     top_titles = [row["title"] for row in ScoreRepo(conn).top(10)]
     assert "SDK Engineer - JavaScript" in top_titles
-    assert "Associate Infrastructure Engineer" in top_titles
+    assert "Associate Infrastructure Engineer" not in top_titles
     assert "Strategy and Operations Associate" not in top_titles
+
+
+def test_rank_requires_strict_target_role_before_digest_inclusion(conn, config):
+    config.settings.digest.min_score = 0.0
+    _ingest(conn, [
+        _posting(
+            external_id="gh:sde",
+            title="SDE I",
+            company_name="Target Co",
+            apply_url="https://acme.example/jobs/sde",
+            canonical_url="https://acme.example/jobs/sde",
+        ),
+        _posting(
+            external_id="gh:backend",
+            title="Backend Engineer",
+            company_name="Backend Co",
+            apply_url="https://acme.example/jobs/backend",
+            canonical_url="https://acme.example/jobs/backend",
+        ),
+        _posting(
+            external_id="gh:fullstack",
+            title="Full Stack Engineer",
+            company_name="Fullstack Co",
+            apply_url="https://acme.example/jobs/fullstack",
+            canonical_url="https://acme.example/jobs/fullstack",
+        ),
+        _posting(
+            external_id="gh:frontend",
+            title="Frontend Engineer",
+            company_name="Frontend Co",
+            apply_url="https://acme.example/jobs/frontend",
+            canonical_url="https://acme.example/jobs/frontend",
+        ),
+        _posting(
+            external_id="gh:data",
+            title="Data Engineer",
+            company_name="Data Co",
+            apply_url="https://acme.example/jobs/data",
+            canonical_url="https://acme.example/jobs/data",
+        ),
+    ])
+
+    counts = pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    top_titles = {row["title"] for row in ScoreRepo(conn).top(10)}
+    assert {"SDE I", "Backend Engineer", "Full Stack Engineer", "Frontend Engineer"} <= top_titles
+    assert "Data Engineer" not in top_titles
+    assert counts.filter_histogram["non_target_role"] == 1
+
+
+@pytest.mark.parametrize("title,description,reason", [
+    ("Senior Software Engineer", GOOD_JD, "title_seniority"),
+    ("Staff Backend Engineer", GOOD_JD, "title_seniority"),
+    ("Lead Frontend Engineer", GOOD_JD, "title_seniority"),
+    ("Intermediate Backend Engineer", "Build backend services with Python and FastAPI. " * 8, "title_seniority"),
+    ("Java Developer", GOOD_JD, "primary_stack_mismatch"),
+    ("Backend Engineer", GOOD_JD + " Must have strong Go experience.", "primary_stack_mismatch"),
+    ("Software Engineer, C++", GOOD_JD, "primary_stack_mismatch"),
+    ("Android Engineer", GOOD_JD, "mobile_primary"),
+    ("Infrastructure Engineer", GOOD_JD, "infrastructure_primary"),
+    ("Machine Learning Scientist", GOOD_JD + " PhD research publications required.", "research_scientist"),
+])
+def test_rank_relevance_gate_excludes_non_target_primary_roles(conn, config, title, description, reason):
+    _ingest(conn, [
+        _posting(
+            external_id="gh:bad",
+            title=title,
+            company_name="Bad Fit Co",
+            description_text=description,
+            apply_url="https://acme.example/jobs/bad",
+            canonical_url="https://acme.example/jobs/bad",
+        ),
+        _posting(
+            external_id="gh:good",
+            title="Backend Engineer",
+            company_name="Good Fit Co",
+            apply_url="https://acme.example/jobs/good",
+            canonical_url="https://acme.example/jobs/good",
+        ),
+    ])
+
+    counts = pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    assert [row["title"] for row in ScoreRepo(conn).top(10)] == ["Backend Engineer"]
+    assert counts.filter_histogram[reason] >= 1
+
+
+def test_rank_relevance_gate_allows_intermediate_when_jd_yoe_is_acceptable(conn, config):
+    config.settings.digest.min_score = 0.0
+    _ingest(conn, [
+        _posting(
+            external_id="gh:intermediate",
+            title="Intermediate Backend Engineer",
+            company_name="Stretch Co",
+            description_text="Required: 0-3 years building backend APIs with Python and PostgreSQL. " * 4,
+            apply_url="https://acme.example/jobs/intermediate",
+            canonical_url="https://acme.example/jobs/intermediate",
+        )
+    ])
+
+    counts = pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    assert [row["title"] for row in ScoreRepo(conn).top(10)] == ["Intermediate Backend Engineer"]
+    assert "title_seniority" not in counts.filter_histogram
+
+
+def test_rank_relevance_gate_applies_configurable_min_fit_score(conn, config):
+    config.settings.digest.min_score = 95.0
+    _ingest(conn, [
+        _posting(
+            external_id="gh:good",
+            title="Backend Engineer",
+            company_name="Good Fit Co",
+            apply_url="https://acme.example/jobs/good",
+            canonical_url="https://acme.example/jobs/good",
+        )
+    ])
+
+    counts = pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    assert len(ScoreRepo(conn).top(10)) == 1
+    assert counts.score_excluded == 1
+    assert counts.filter_histogram["below_min_fit_score"] == 1
 
 
 def test_filter_explanations_are_recorded(conn, config):
@@ -343,3 +466,105 @@ def test_dismissed_jobs_leave_the_digest(conn, config):
     pipeline_service.run_all(conn, config, skip_discover=True)
     ledger_service.dismiss(conn, job_ids[0], reason="not interested")
     assert ScoreRepo(conn).top(10) == []
+
+
+def test_pipeline_max_age_hours_filters_ranked_output_by_posted_at(conn, config):
+    config.settings.digest.min_score = 0.0
+    now = datetime.now(timezone.utc)
+    _ingest(conn, [
+        _posting(
+            external_id="gh:fresh10",
+            title="Software Engineer",
+            company_name="Fresh Ten",
+            posted_at=now - timedelta(hours=10),
+            apply_url="https://acme.example/jobs/fresh10",
+            canonical_url="https://acme.example/jobs/fresh10",
+        ),
+        _posting(
+            external_id="gh:fresh50",
+            title="Backend Engineer",
+            company_name="Fresh Fifty",
+            posted_at=now - timedelta(hours=50),
+            apply_url="https://acme.example/jobs/fresh50",
+            canonical_url="https://acme.example/jobs/fresh50",
+        ),
+        _posting(
+            external_id="gh:old80",
+            title="Full Stack Developer",
+            company_name="Old Eighty",
+            posted_at=now - timedelta(hours=80),
+            apply_url="https://acme.example/jobs/old80",
+            canonical_url="https://acme.example/jobs/old80",
+        ),
+        _posting(
+            external_id="gh:unknown",
+            title="AI Engineer",
+            company_name="Unknown Posted",
+            posted_at=None,
+            apply_url="https://acme.example/jobs/unknown",
+            canonical_url="https://acme.example/jobs/unknown",
+        ),
+    ])
+
+    counts = pipeline_service.run_all(
+        conn, config, skip_discover=True, rerun=True, max_age_hours=72
+    )
+
+    titles = {row["title"] for row in ScoreRepo(conn).top(10)}
+    assert titles == {"Software Engineer", "Backend Engineer"}
+    assert counts.ranked == 2
+    assert counts.freshness_excluded == 2
+    assert counts.filter_histogram["stale"] == 1
+    assert counts.filter_histogram["freshness_unknown"] == 1
+
+
+def test_pipeline_without_max_age_preserves_existing_freshness_behavior(conn, config):
+    config.settings.digest.min_score = 0.0
+    now = datetime.now(timezone.utc)
+    _ingest(conn, [
+        _posting(
+            external_id="gh:old80",
+            title="Software Engineer",
+            company_name="Old Eighty",
+            posted_at=now - timedelta(hours=80),
+            apply_url="https://acme.example/jobs/old80",
+            canonical_url="https://acme.example/jobs/old80",
+        ),
+        _posting(
+            external_id="gh:unknown",
+            title="Backend Engineer",
+            company_name="Unknown Posted",
+            posted_at=None,
+            apply_url="https://acme.example/jobs/unknown",
+            canonical_url="https://acme.example/jobs/unknown",
+        ),
+    ])
+
+    counts = pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    assert counts.ranked == 2
+    assert counts.freshness_excluded == 0
+    assert {row["title"] for row in ScoreRepo(conn).top(10)} == {
+        "Software Engineer", "Backend Engineer",
+    }
+
+
+def test_pipeline_max_age_hours_handles_timezone_aware_posted_at(conn, config):
+    config.settings.digest.min_score = 0.0
+    now = datetime.now(timezone.utc)
+    india_tz = timezone(timedelta(hours=5, minutes=30))
+    posted_at = (now - timedelta(hours=50)).astimezone(india_tz)
+    _ingest(conn, [
+        _posting(
+            external_id="gh:tz",
+            title="Software Engineer",
+            company_name="Timezone Aware",
+            posted_at=posted_at,
+            apply_url="https://acme.example/jobs/tz",
+            canonical_url="https://acme.example/jobs/tz",
+        )
+    ])
+
+    pipeline_service.run_all(conn, config, skip_discover=True, rerun=True, max_age_hours=72)
+
+    assert [row["title"] for row in ScoreRepo(conn).top(10)] == ["Software Engineer"]

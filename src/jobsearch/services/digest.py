@@ -37,6 +37,7 @@ class DigestCard:
     matched_strong: list[str]
     matched_familiar: list[str]
     age_hours: float
+    age_label: str
     apply_url: str
     source: str
     snippet: str
@@ -59,14 +60,33 @@ class DigestData:
     encoder: str = ""
 
 
-def _age_hours(first_seen: str, now: datetime) -> float:
+def _age_hours(reference: str | None, now: datetime) -> float:
     try:
-        seen = datetime.fromisoformat(first_seen)
+        seen = datetime.fromisoformat(reference) if reference else None
     except (ValueError, TypeError):
+        return 0.0
+    if seen is None:
         return 0.0
     if seen.tzinfo is None:
         seen = seen.replace(tzinfo=timezone.utc)
     return max(0.0, (now - seen).total_seconds() / 3600)
+
+
+def _age_label(age_hours: float) -> str:
+    if age_hours < 24:
+        return "<24h"
+    if age_hours < 48:
+        return "24–48h"
+    if age_hours < 72:
+        return "48–72h"
+    days = max(1, round(age_hours / 24))
+    return f"{days}d"
+
+
+def _posted_since(max_age_hours: int | None, now: datetime) -> str | None:
+    if max_age_hours is None:
+        return None
+    return (now - timedelta(hours=max_age_hours)).isoformat()
 
 
 def _yoe_summary(signals: dict) -> str | None:
@@ -86,6 +106,7 @@ def _row_to_card(row, now: datetime) -> DigestCard:
     matched = json.loads(row["matched"] or "{}")
     signals = json.loads(row["signals"] or "{}") if "signals" in row.keys() else {}
     text = row["description_text"] or ""
+    age_hours = _age_hours(row["posted_at"] or row["first_seen_at"], now)
     return DigestCard(
         job_id=row["id"],
         title=row["title"],
@@ -99,7 +120,8 @@ def _row_to_card(row, now: datetime) -> DigestCard:
         explanation=json.loads(row["explanation"] or "[]"),
         matched_strong=matched.get("strong", []),
         matched_familiar=matched.get("familiar", []),
-        age_hours=_age_hours(row["first_seen_at"], now),
+        age_hours=age_hours,
+        age_label=_age_label(age_hours),
         apply_url=row["apply_url"],
         source=row["source_name"],
         snippet=(text[:230] + "...") if len(text) > 230 else text,
@@ -108,22 +130,32 @@ def _row_to_card(row, now: datetime) -> DigestCard:
 
 
 def build(conn, config: AppConfig, *, top_n: int | None = None,
-          for_date: str | None = None) -> DigestData:
+          for_date: str | None = None,
+          max_age_hours: int | None = None) -> DigestData:
     now = datetime.now(timezone.utc)
     top_n = top_n or config.settings.digest.top_n
     d = config.settings.digest
+    posted_since = _posted_since(max_age_hours, now)
 
     score_repo, job_repo = ScoreRepo(conn), JobRepo(conn)
     filter_repo, app_repo = FilterRepo(conn), ApplicationRepo(conn)
 
-    new_rows = score_repo.top(top_n, exclude_applied=True)
+    new_rows = score_repo.top(
+        top_n,
+        min_score=d.min_score,
+        exclude_applied=True,
+        posted_since=posted_since,
+    )
     new_today = [_row_to_card(r, now) for r in new_rows]
 
     seen_ids = {c.job_id for c in new_today}
     aging_cutoff = (now - timedelta(days=2)).isoformat()
     aging_floor = (now - timedelta(days=d.aging_days)).isoformat()
     aging_rows = [
-        r for r in score_repo.top(60, min_score=d.aging_min_score, exclude_applied=True)
+        r for r in score_repo.top(
+            60, min_score=max(d.aging_min_score, d.min_score), exclude_applied=True,
+            posted_since=posted_since,
+        )
         if r["id"] not in seen_ids and aging_floor <= r["first_seen_at"] <= aging_cutoff
     ][:15]
     aging = [_row_to_card(r, now) for r in aging_rows]
@@ -153,6 +185,8 @@ def build(conn, config: AppConfig, *, top_n: int | None = None,
             "first_seen_at >= ?", [(now - timedelta(hours=24)).isoformat()]),
         "applications": len(app_repo.list()),
     }
+    if max_age_hours is not None:
+        counts["freshness_window_hours"] = max_age_hours
 
     from ..embeddings.encoder import get_encoder
 

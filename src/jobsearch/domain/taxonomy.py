@@ -86,6 +86,114 @@ ADJACENT_PATTERNS = [
     r"\bios (engineer|developer)\b",
 ]
 
+STRICT_TARGET_ROLE_PATTERNS = [
+    r"\bsoftware (engineer|developer)\b",
+    r"\bsoftware development engineer\b",
+    r"\bsde(?:\s|-)?(?:i|1)?\b",
+    r"\bassociate software (engineer|developer)\b",
+    r"\bgraduate software (engineer|developer)\b",
+    r"\bjunior software (engineer|developer)\b",
+    r"\bbackend (engineer|developer)\b",
+    r"\bback.end (engineer|developer)\b",
+    r"\bfull.?stack (engineer|developer)\b",
+    r"\bfrontend (engineer|developer)\b",
+    r"\bfront.end (engineer|developer)\b",
+    r"\bai software (engineer|developer)\b",
+    r"\bai/?ml software (engineer|developer)\b",
+    r"\bapplied ai engineer\b",
+    r"\bllm engineer\b",
+    r"\bgen.?ai engineer\b",
+    r"\bproduct engineer\b",
+]
+
+AI_TITLE_PATTERNS_REQUIRING_PRODUCT_FOCUS = [
+    r"\bai engineer\b",
+    r"\bmachine learning engineer\b",
+    r"\bml engineer\b",
+    r"\bai/?ml engineer\b",
+]
+
+SDK_ENGINEER_PATTERN = r"\bsdk engineer\b"
+
+SOFTWARE_PRODUCT_FOCUS_PATTERNS = [
+    r"\bsoftware\b",
+    r"\bproduct\b",
+    r"\bapplication\b",
+    r"\bbackend\b",
+    r"\bfrontend\b",
+    r"\bfull.?stack\b",
+    r"\bapi\b",
+    r"\bdeveloper\b",
+    r"\bbuild(?:ing)?\b",
+    r"\bship(?:ping)?\b",
+    r"\bproduction\b",
+]
+
+SDK_STACK_FOCUS_PATTERNS = [
+    r"\bjavascript\b",
+    r"\btypescript\b",
+    r"\bnode\.?js\b",
+    r"\breact\b",
+    r"\bapi\b",
+    r"\bweb\b",
+]
+
+PRIMARY_TITLE_EXCLUSION_PATTERNS = [
+    (r"\b(?:java|golang|go|c\+\+) (?:software )?(?:engineer|developer)\b", "primary_stack_mismatch"),
+    (r"\b(?:software|backend|api) (?:engineer|developer).*\b(?:java|golang|go|c\+\+)\b", "primary_stack_mismatch"),
+    (r"(?<![a-z0-9])c\+\+(?![a-z0-9]).*\b(?:software )?(?:engineer|developer)\b", "primary_stack_mismatch"),
+    (r"\b(?:software|backend|api) (?:engineer|developer).*(?<![a-z0-9])c\+\+(?![a-z0-9])", "primary_stack_mismatch"),
+    (r"\b(?:mobile|android|ios|react native|flutter) (?:engineer|developer)\b", "mobile_primary"),
+    (r"\b(?:engineer|developer).*\b(?:android|ios|react native|flutter)\b", "mobile_primary"),
+    (r"\binfrastructure engineer\b", "infrastructure_primary"),
+    (r"\b(?:research scientist|machine learning scientist|applied scientist)\b", "research_scientist"),
+]
+
+PRIMARY_REQUIREMENT_EXCLUSION_PATTERNS = [
+    (
+        r"\b(?:must have|required|requires|requirement|proficiency|expertise|strong|hands-on|experience with)"
+        r"[^.\n]{0,80}\b(?:java|golang|go|c\+\+)\b",
+        "primary_stack_mismatch",
+    ),
+    (
+        r"\b(?:java|golang|go|c\+\+)\b[^.\n]{0,80}"
+        r"\b(?:required|must have|proficiency|expertise|hands-on)\b",
+        "primary_stack_mismatch",
+    ),
+    (
+        r"\b(?:must have|required|requires|requirement|proficiency|expertise|strong|hands-on|experience with)"
+        r"[^.\n]{0,80}(?<![a-z0-9])c\+\+(?![a-z0-9])",
+        "primary_stack_mismatch",
+    ),
+    (
+        r"(?<![a-z0-9])c\+\+(?![a-z0-9])[^.\n]{0,80}"
+        r"\b(?:required|must have|proficiency|expertise|hands-on)\b",
+        "primary_stack_mismatch",
+    ),
+    (
+        r"\b(?:must have|required|requires|requirement|proficiency|expertise|strong|hands-on|experience with)"
+        r"[^.\n]{0,80}\b(?:android|ios|kotlin|swift|react native|flutter)\b",
+        "mobile_primary",
+    ),
+    (
+        r"\b(?:phd|ph\.d|doctorate|published research|research publication|publications)\b"
+        r"[^.\n]{0,120}\b(?:required|must|preferred|machine learning|deep learning)\b",
+        "research_scientist",
+    ),
+]
+
+COMPATIBLE_STACK_PATTERNS = [
+    r"\bjavascript\b",
+    r"\btypescript\b",
+    r"\bpython\b",
+    r"\bnode\.?js\b",
+    r"\bnest\.?js\b",
+    r"\bexpress\.?js\b",
+    r"\breact\b",
+    r"\bnext\.?js\b",
+    r"\bfastapi\b",
+]
+
 # Titles we never want, regardless of anything else in the posting.
 EXCLUDED_ROLE_PATTERNS = [
     r"\bdev.?ops\b",
@@ -105,6 +213,9 @@ EXCLUDED_ROLE_PATTERNS = [
     r"\bfield engineer\b",
     r"\baccount engineer\b",
     r"\boperations engineer\b",
+    r"\bonboarding\b",
+    r"\bimplementation\b",
+    r"\bsolutions? consultant\b",
     r"\bsolutions? engineer(?:ing)?\b",
     r"\bpresales\b",
     r"\bservice desk\b",
@@ -268,6 +379,59 @@ def _has_engineering_anchor(text: str) -> bool:
 
 def _business_function_matches(text: str) -> list[str]:
     return [pattern for pattern in BUSINESS_FUNCTION_PATTERNS if re.search(pattern, text)]
+
+
+def is_mid_level_title(normalized_title: str) -> bool:
+    return bool(re.search(r"\bintermediate\b", normalized_title or ""))
+
+
+def _normalize_body(text: str) -> str:
+    normalized = (text or "").lower()
+    normalized = re.sub(r"[^a-z0-9\.\+#/\s-]", " ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _requirement_windows(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"[\n.;]", text or "") if part.strip()]
+
+
+def _has_compatible_stack(text: str) -> bool:
+    return _first_match(COMPATIBLE_STACK_PATTERNS, text) is not None
+
+
+def primary_role_exclusion_reason(normalized_title: str, description_text: str = "") -> str | None:
+    """Detect roles that are outside this candidate's target product-SWE lane."""
+    title = normalized_title or ""
+    body = _normalize_body(description_text)
+    for pattern, reason in PRIMARY_TITLE_EXCLUSION_PATTERNS:
+        if re.search(pattern, title):
+            return reason
+    for window in _requirement_windows(body):
+        for pattern, reason in PRIMARY_REQUIREMENT_EXCLUSION_PATTERNS:
+            if re.search(pattern, window):
+                if reason == "primary_stack_mismatch" and _has_compatible_stack(window):
+                    continue
+                return reason
+    return None
+
+
+def strict_target_role_match(normalized_title: str, description_text: str = "") -> str | None:
+    """Return the matched strict target-role pattern, or None when not digest-worthy."""
+    title = normalized_title or ""
+    body = _normalize_body(description_text)
+    match = _first_match(STRICT_TARGET_ROLE_PATTERNS, title)
+    if match:
+        return match
+
+    ai_match = _first_match(AI_TITLE_PATTERNS_REQUIRING_PRODUCT_FOCUS, title)
+    if ai_match and _first_match(SOFTWARE_PRODUCT_FOCUS_PATTERNS, body):
+        return ai_match
+
+    if re.search(SDK_ENGINEER_PATTERN, title):
+        if _first_match(SDK_STACK_FOCUS_PATTERNS, f"{title} {body}"):
+            return SDK_ENGINEER_PATTERN
+
+    return None
 
 
 def _generic_business_title_match(text: str) -> str | None:

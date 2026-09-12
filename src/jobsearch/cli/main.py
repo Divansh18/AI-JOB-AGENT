@@ -890,6 +890,10 @@ def pipeline_cmd(
     rerun: bool = typer.Option(False, "--rerun", help="Recompute filters and scores"),
     limit_per_company: int = typer.Option(0, "--limit-per-company"),
     no_aggregators: bool = typer.Option(False, "--no-aggregators"),
+    max_age_hours: int | None = typer.Option(
+        None, "--max-age-hours", min=1,
+        help="Only rank and digest jobs with posted_at within this many hours.",
+    ),
 ) -> None:
     """Run the full pipeline: discover -> dedupe -> filter -> rank."""
     if action != "run":
@@ -902,16 +906,34 @@ def pipeline_cmd(
     counts = pipeline_service.run_all(
         conn, config, skip_discover=skip_discover, rerun=rerun,
         limit_per_company=limit_per_company or None,
-        include_aggregators=not no_aggregators)
+        include_aggregators=not no_aggregators,
+        max_age_hours=max_age_hours)
     elapsed = time.monotonic() - started
     console.print(
         f"[green]pipeline complete[/] in {elapsed:.1f}s\n"
         f"    fetched={counts.fetched} new={counts.new_jobs} updated={counts.updated_jobs}\n"
         f"    duplicates={counts.duplicates} filtered_out={counts.filtered_out} "
-        f"passed={counts.passed_filters} ranked={counts.ranked} errors={counts.errors}")
+        f"passed={counts.passed_filters} ranked={counts.ranked} "
+        f"freshness_excluded={counts.freshness_excluded} "
+        f"relevance_excluded={counts.relevance_excluded} "
+        f"score_excluded={counts.score_excluded} errors={counts.errors}")
     if counts.filter_histogram:
         top = list(counts.filter_histogram.items())[:6]
         console.print("    filter hits: " + ", ".join(f"{k}={v}" for k, v in top))
+    if counts.rank_histogram:
+        top = list(counts.rank_histogram.items())[:8]
+        console.print("    rank gate hits: " + ", ".join(f"{k}={v}" for k, v in top))
+    if max_age_hours is not None:
+        from ..render.digest import write_digest
+        from ..persistence.repositories import DigestRepo
+
+        data = digest_service.build(conn, config, max_age_hours=max_age_hours)
+        path = write_digest(data, config.digest_dir)
+        DigestRepo(conn).save(data.digest_date, str(path), data.counts)
+        console.print(
+            f"    digest={path} shown={data.counts['shown']} "
+            f"min_score={config.settings.digest.min_score:.1f}"
+        )
 
 
 @app.command("filter")

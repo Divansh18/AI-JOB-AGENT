@@ -17,6 +17,7 @@ from .test_pipeline import GOOD_JD, SENIOR_JD, config, _posting, _ingest  # noqa
 
 
 def test_digest_builds_and_renders(conn, config):
+    config.settings.digest.min_score = 0.0
     _ingest(conn, [
         _posting(external_id=f"gh:{i}", title=t,
                  apply_url=f"https://acme.example/jobs/{i}",
@@ -70,7 +71,8 @@ def test_digest_renders_quickly(conn, config):
 
 def test_digest_escapes_untrusted_job_text(conn, config):
     """Job text comes from third parties and must never render as markup."""
-    _ingest(conn, [_posting(title="Engineer <script>alert(1)</script>",
+    config.settings.digest.min_score = 0.0
+    _ingest(conn, [_posting(title="Software Engineer <script>alert(1)</script>",
                             company_name="Acme <img src=x onerror=alert(1)>")])
     pipeline_service.run_all(conn, config, skip_discover=True)
     html = render_html(digest_service.build(conn, config))
@@ -83,6 +85,7 @@ def test_digest_escapes_untrusted_job_text(conn, config):
 
 
 def test_digest_excludes_applied_and_dismissed(conn, config):
+    config.settings.digest.min_score = 0.0
     # Distinct titles: three identical roles at one company would be treated
     # as duplicates, which is correct but not what this test covers.
     ids = _ingest(conn, [
@@ -124,3 +127,73 @@ def test_digest_written_to_disk(conn, config, tmp_path):
     path = write_digest(digest_service.build(conn, config), tmp_path / "digests")
     assert path.exists() and path.suffix == ".html"
     assert path.read_text(encoding="utf-8").lower().startswith("<!doctype html>")
+
+
+def test_digest_max_age_hours_excludes_old_ranked_db_jobs(conn, config):
+    config.settings.digest.min_score = 0.0
+    now = datetime.now(timezone.utc)
+    _ingest(conn, [
+        _posting(
+            external_id="gh:fresh10",
+            title="Software Engineer",
+            company_name="Fresh Ten",
+            posted_at=now - timedelta(hours=10),
+            apply_url="https://acme.example/jobs/fresh10",
+            canonical_url="https://acme.example/jobs/fresh10",
+        ),
+        _posting(
+            external_id="gh:fresh50",
+            title="Backend Engineer",
+            company_name="Fresh Fifty",
+            posted_at=now - timedelta(hours=50),
+            apply_url="https://acme.example/jobs/fresh50",
+            canonical_url="https://acme.example/jobs/fresh50",
+        ),
+        _posting(
+            external_id="gh:old80",
+            title="Full Stack Developer",
+            company_name="Old Eighty",
+            posted_at=now - timedelta(hours=80),
+            apply_url="https://acme.example/jobs/old80",
+            canonical_url="https://acme.example/jobs/old80",
+        ),
+        _posting(
+            external_id="gh:unknown",
+            title="AI Engineer",
+            company_name="Unknown Posted",
+            posted_at=None,
+            apply_url="https://acme.example/jobs/unknown",
+            canonical_url="https://acme.example/jobs/unknown",
+        ),
+    ])
+    pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+    assert {card.title for card in digest_service.build(conn, config).new_today} == {
+        "Software Engineer", "Backend Engineer", "Full Stack Developer", "AI Engineer",
+    }
+
+    data = digest_service.build(conn, config, max_age_hours=72)
+    html = render_html(data)
+
+    assert {card.title for card in data.new_today} == {"Software Engineer", "Backend Engineer"}
+    assert {card.age_label for card in data.new_today} == {"<24h", "48–72h"}
+    assert "Full Stack Developer" not in html
+    assert "AI Engineer" not in html
+    assert data.counts["freshness_window_hours"] == 72
+
+
+def test_digest_respects_configured_min_score(conn, config):
+    config.settings.digest.min_score = 95.0
+    _ingest(conn, [
+        _posting(
+            external_id="gh:good",
+            title="Backend Engineer",
+            company_name="Good Fit Co",
+            apply_url="https://acme.example/jobs/good",
+            canonical_url="https://acme.example/jobs/good",
+        )
+    ])
+    pipeline_service.run_all(conn, config, skip_discover=True, rerun=True)
+
+    data = digest_service.build(conn, config)
+
+    assert data.new_today == []

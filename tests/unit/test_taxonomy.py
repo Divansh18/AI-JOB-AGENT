@@ -1,7 +1,13 @@
 import pytest
 
 from jobsearch.domain.normalize import normalize_title
-from jobsearch.domain.taxonomy import TitleTier, canonical_skill, classify_title
+from jobsearch.domain.taxonomy import (
+    TitleTier,
+    canonical_skill,
+    classify_title,
+    primary_role_exclusion_reason,
+    strict_target_role_match,
+)
 
 TITLE_CASES = [
     ("Software Engineer", TitleTier.CORE_SWE, False),
@@ -37,6 +43,7 @@ TITLE_CASES = [
     ("Backend Engineer III", TitleTier.STACK, True),
     ("Director of Engineering", TitleTier.AMBIGUOUS, True),
     ("Head of Platform", TitleTier.AMBIGUOUS, True),
+    ("Intermediate Backend Engineer", TitleTier.STACK, False),
     # never-target roles
     ("QA Engineer", TitleTier.EXCLUDED, False),
     ("SDET", TitleTier.EXCLUDED, False),
@@ -102,6 +109,82 @@ def test_engineering_titles_with_business_context_are_not_excluded():
     ]:
         analysis = classify_title(normalize_title(title))
         assert analysis.tier == tier, title
+
+
+@pytest.mark.parametrize("title", [
+    "Software Engineer",
+    "SDE I",
+    "SDE-1 Backend",
+    "Backend Engineer",
+    "Full Stack Developer",
+    "Frontend Engineer",
+    "Associate Software Engineer",
+    "Graduate Software Engineer",
+    "Applied AI Engineer",
+    "LLM Engineer",
+    "Product Engineer",
+    "SDK Engineer - JavaScript",
+])
+def test_strict_target_role_match_accepts_candidate_targets(title):
+    assert strict_target_role_match(
+        normalize_title(title),
+        "Build product features with TypeScript, Node.js, React and APIs.",
+    ), title
+
+
+@pytest.mark.parametrize("title", [
+    "Data Engineer",
+    "Associate Infrastructure Engineer",
+    "Business Systems Developer",
+    "Platform Engineer",
+    "Customer Engineer",
+])
+def test_strict_target_role_match_rejects_adjacent_or_ambiguous_titles(title):
+    assert not strict_target_role_match(
+        normalize_title(title),
+        "Build product features with TypeScript, Node.js, React and APIs.",
+    ), title
+
+
+@pytest.mark.parametrize("title,description,reason", [
+    ("Java Developer", "Build backend services.", "primary_stack_mismatch"),
+    ("Backend Engineer - Golang", "Build backend services.", "primary_stack_mismatch"),
+    ("Software Engineer, C++", "Build backend services.", "primary_stack_mismatch"),
+    ("Mobile Engineer, Android", "Build mobile apps.", "mobile_primary"),
+    ("Associate Infrastructure Engineer", "Operate infrastructure.", "infrastructure_primary"),
+    ("Machine Learning Scientist", "Published research required.", "research_scientist"),
+    ("Backend Engineer", "Must have strong Java experience for backend services.", "primary_stack_mismatch"),
+])
+def test_primary_role_exclusion_reason_detects_non_target_primary_roles(title, description, reason):
+    assert primary_role_exclusion_reason(normalize_title(title), description) == reason
+
+
+def test_primary_role_exclusion_does_not_confuse_javascript_with_java():
+    assert primary_role_exclusion_reason(
+        normalize_title("Backend Engineer"),
+        "Must have strong JavaScript and TypeScript experience.",
+    ) is None
+
+
+@pytest.mark.parametrize("description", [
+    "Proficiency in Java/TypeScript/Python and good problem-solving skills.",
+    "Proficiency in one or more general-purpose languages like Java, C/C++, Scala, Python.",
+    "Experience with Go is a plus; production work is primarily Python and TypeScript.",
+])
+def test_primary_role_exclusion_allows_mixed_stack_when_target_stack_is_explicit(description):
+    assert primary_role_exclusion_reason(normalize_title("Software Engineer"), description) is None
+
+
+@pytest.mark.parametrize("description", [
+    "Must have strong Java and Spring Boot experience for backend services.",
+    "Required hands-on Golang experience building production services.",
+    "Expertise with C++ required for low-level systems.",
+])
+def test_primary_role_exclusion_rejects_clear_primary_incompatible_stack(description):
+    assert primary_role_exclusion_reason(
+        normalize_title("Backend Engineer"),
+        description,
+    ) == "primary_stack_mismatch"
 
 
 @pytest.mark.parametrize("raw,canonical", [
