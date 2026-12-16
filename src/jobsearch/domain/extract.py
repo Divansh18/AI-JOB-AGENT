@@ -12,6 +12,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import Enum
 
+from .geography import EXTRA_ALIASES, EXTRA_COUNTRIES, US_CITIES, US_STATE_CODES
+
 # ---------------------------------------------------------------------------
 # Years of experience
 # ---------------------------------------------------------------------------
@@ -390,6 +392,22 @@ COUNTRY_PATTERNS = [
     ("UY", [r"\buruguay\b", r"\bmontevideo\b"]),
 ]
 
+def _merge_geography() -> None:
+    """Fold the full country/city tables from geography.py into the patterns."""
+    patterns = {code: pats for code, pats in COUNTRY_PATTERNS}
+    for code, (name, aliases) in EXTRA_COUNTRIES.items():
+        COUNTRY_NAMES.setdefault(code, name)
+        patterns.setdefault(code, []).extend(rf"\b{alias}\b" for alias in aliases)
+    for code, aliases in EXTRA_ALIASES.items():
+        patterns.setdefault(code, []).extend(rf"\b{alias}\b" for alias in aliases)
+    patterns["TR"].append(r"\bturkey\b")
+    patterns["US"].append(rf",\s*(?:{'|'.join(US_STATE_CODES)})\b")
+    patterns["US"].extend(rf"\b{city}\b" for city in US_CITIES)
+    COUNTRY_PATTERNS[:] = list(patterns.items())
+
+
+_merge_geography()
+
 REGION_PATTERNS = [
     ("EUROPE", [r"\beurope\b", r"\beu\b"]),
     ("EMEA", [r"\bemea\b"]),
@@ -675,6 +693,14 @@ def extract_location_facts(title: str, location_raw: str, description: str) -> L
     evidence = [location_text] if location_text else []
     used_description_fallback = False
     remote_type = detect_remote_type(title, location_raw, description)
+
+    # Remote roles often keep the real eligibility in the title, e.g.
+    # "SecOps Engineer (New Zealand/Australia/Japan)" under "Remote, APAC".
+    if remote_type in (RemoteType.REMOTE, RemoteType.HYBRID):
+        for code in _country_codes(title):
+            if code not in countries:
+                countries.append(code)
+                evidence.append(title)
 
     should_use_description = _location_is_generic(location_text)
     if remote_type in (RemoteType.REMOTE, RemoteType.HYBRID) and not countries and not regions:

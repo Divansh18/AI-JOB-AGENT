@@ -390,5 +390,285 @@
       "rule": "country",
       "bucket": "foreign_office"
     }
+  },
+  {
+    "name": "kuwait_city_office_not_india",
+    "title": "Applied AI Engineer",
+    "location_raw": "Kuwait City, Kuwait",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "KW",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "prague_city_only_office",
+    "title": "Security Engineer",
+    "location_raw": "Prague",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "CZ",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "belgrade_serbia_office",
+    "title": "Software Engineer",
+    "location_raw": "Belgrade, Belgrade, Serbia",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "RS",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "kuala_lumpur_malaysia_office",
+    "title": "Software Engineer",
+    "location_raw": "Kuala Lumpur, Malaysia",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "MY",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "romania_office",
+    "title": "Software Engineer",
+    "location_raw": "Iași, Iași, Romania",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "RO",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "luxembourg_office",
+    "title": "Software Engineer",
+    "location_raw": "Luxembourg, Luxembourg",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "LU",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "dallas_city_only_is_us",
+    "title": "Software Engineer",
+    "location_raw": "Dallas",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "US",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "pittsburgh_pa_state_code",
+    "title": "Software Engineer",
+    "location_raw": "Pittsburgh, PA",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "US",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "remote_apac_title_names_foreign_countries",
+    "title": "SecOps Engineer (New Zealand/Australia/Japan)",
+    "location_raw": "Remote, APAC",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": null,
+      "remote_type": "remote",
+      "remote_scope": "apac",
+      "passed": false,
+      "rule": "remote_scope",
+      "bucket": "remote_restricted"
+    }
+  },
+  {
+    "name": "remote_apac_title_names_japan",
+    "title": "Software Engineer, Observability (Japan)",
+    "location_raw": "Remote, APAC",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "JP",
+      "remote_type": "remote",
+      "remote_scope": "apac",
+      "passed": false,
+      "rule": "remote_scope",
+      "bucket": "remote_restricted"
+    }
+  },
+  {
+    "name": "remote_global_with_foreign_title_country",
+    "title": "Software Engineer (Poland)",
+    "location_raw": "Remote, Global",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "PL",
+      "remote_type": "remote",
+      "remote_scope": "global",
+      "passed": false,
+      "rule": "remote_scope",
+      "bucket": "remote_restricted"
+    }
+  },
+  {
+    "name": "remote_india_stays_eligible",
+    "title": "Software Engineer",
+    "location_raw": "Remote, India",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "IN",
+      "remote_type": "remote",
+      "remote_scope": "india",
+      "passed": true,
+      "rule": null,
+      "bucket": "india_remote"
+    }
+  },
+  {
+    "name": "bengaluru_stays_eligible",
+    "title": "Software Engineer",
+    "location_raw": "Bengaluru, India",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "IN",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": true,
+      "rule": null,
+      "bucket": "india_city"
+    }
+  },
+  {
+    "name": "remote_apac_without_country_stays_eligible",
+    "title": "Software Engineer",
+    "location_raw": "Remote, APAC",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": null,
+      "remote_type": "remote",
+      "remote_scope": "apac",
+      "passed": true,
+      "rule": null,
+      "bucket": "remote_apac"
+    }
+  },
+  {
+    "name": "remote_global_stays_eligible",
+    "title": "Software Engineer",
+    "location_raw": "Remote, Global",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": null,
+      "remote_type": "remote",
+      "remote_scope": "global",
+      "passed": true,
+      "rule": null,
+      "bucket": "remote_global"
+    }
+  },
+  {
+    "name": "remote_title_names_india_stays_eligible",
+    "title": "Software Engineer (India)",
+    "location_raw": "Remote, APAC",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "IN",
+      "remote_type": "remote",
+      "remote_scope": "apac",
+      "passed": true,
+      "rule": null,
+      "bucket": "india_country"
+    }
+  },
+  {
+    "name": "bengaluru_or_remote_not_oregon",
+    "title": "Software Engineer",
+    "location_raw": "Bengaluru, or Remote",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "IN",
+      "remote_type": "remote",
+      "remote_scope": "unknown",
+      "passed": true,
+      "rule": null,
+      "bucket": "india_multi_location"
+    }
+  },
+  {
+    "name": "jakarta_id_is_indonesia_not_idaho",
+    "title": "Software Engineer",
+    "location_raw": "Jakarta, ID",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "ID",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "composio_style_sf_abbreviation",
+    "title": "Member of Technical Staff - Platform Eng",
+    "location_raw": "sf",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": "US",
+      "remote_type": "unknown",
+      "remote_scope": "unknown",
+      "passed": false,
+      "rule": "country",
+      "bucket": "foreign_office"
+    }
+  },
+  {
+    "name": "remote_us_pst_est_restricted",
+    "title": "Member of Technical Staff",
+    "location_raw": "Remote (US: PST or EST)",
+    "description_text": "Build and ship backend services in Python. ",
+    "expected": {
+      "country": null,
+      "remote_type": "remote",
+      "remote_scope": "us_only",
+      "passed": false,
+      "rule": "remote_scope",
+      "bucket": "remote_restricted"
+    }
   }
 ]
