@@ -1301,7 +1301,7 @@ def jobs_add(url: str, company: str = typer.Option(None, "--company"),
     job_id, is_new = JobRepo(conn).upsert(job)
     EventRepo(conn).log("human", "job_added_manually", "job", job_id, {"url": url})
     console.print(f"[green]{'added' if is_new else 'updated'}[/] job {job_id}: {job.title}")
-    console.print("    run [bold]jobsearch pipeline run --skip-discover[/] to score it")
+    console.print("    run [bold]jobsearch pipeline --skip-discover[/] to score it")
 
 
 @jobs_app.command("dismiss")

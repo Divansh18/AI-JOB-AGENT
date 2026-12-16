@@ -197,3 +197,11 @@ def test_digest_respects_configured_min_score(conn, config):
     data = digest_service.build(conn, config)
 
     assert data.new_today == []
+
+
+def test_digest_footer_names_the_real_pipeline_command(conn, config):
+    """The CLI command is `jobsearch pipeline`; there is no `pipeline run` to type."""
+    html = render_html(digest_service.build(conn, config))
+
+    assert "jobsearch pipeline</code>" in html
+    assert "pipeline run" not in html

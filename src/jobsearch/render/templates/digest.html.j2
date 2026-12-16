@@ -91,7 +91,7 @@ tr:last-child td{border-bottom:none}
 
 <h2>New — top {{ d.new_today|length }}</h2>
 {% if d.new_today %}{% for c in d.new_today %}{{ card(c) }}{% endfor %}
-{% else %}<p class="empty">Nothing new. Run <code>jobsearch pipeline run</code>.</p>{% endif %}
+{% else %}<p class="empty">Nothing new. Run <code>jobsearch pipeline</code>.</p>{% endif %}
 
 <h2>Aging shortlist — high score, not yet applied</h2>
 {% if d.aging %}{% for c in d.aging %}{{ card(c) }}{% endfor %}
@@ -124,7 +124,7 @@ tr:last-child td{border-bottom:none}
 {% endif %}
 
 <div class="foot">
-<code>jobsearch pipeline run</code> refresh ·
+<code>jobsearch pipeline</code> refresh ·
 <code>jobsearch jobs show &lt;id&gt;</code> full JD ·
 <code>jobsearch apply plan &lt;id&gt;</code> plan ·
 <code>jobsearch apply record &lt;id&gt;</code> record ·
