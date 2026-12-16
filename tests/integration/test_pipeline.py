@@ -606,3 +606,26 @@ def test_filter_rerun_does_not_overwrite_applied_or_dismissed_status(conn, confi
 
     assert JobRepo(conn).row(ids[0])["status"] == "applied"
     assert JobRepo(conn).row(ids[1])["status"] == "dismissed"
+
+
+def _rank_score(conn, config, ids_to_ingest):
+    _ingest(conn, ids_to_ingest)
+    pipeline_service.dedupe(conn)
+    pipeline_service.apply_filters(conn, config, rerun=True)
+    pipeline_service.rank(conn, config)
+    return {r["external_id"]: r["score"] for r in ScoreRepo(conn).top(50)}
+
+
+def test_raw_semantic_score_does_not_depend_on_pool_size(conn, config):
+    """With percentile normalisation off, adding other jobs must not move a job's score."""
+    config.ranking.semantic_percentile_normalize = False
+    a = _posting(external_id="gh:a", title="Software Engineer",
+                 apply_url="https://acme.example/jobs/a", canonical_url="https://acme.example/jobs/a")
+    alone = _rank_score(conn, config, [a])["gh:a"]
+
+    b = _posting(external_id="gh:b", title="Backend Engineer",
+                 description_text="Quantum photonics lab seeking engineers for optics. " * 10,
+                 apply_url="https://acme.example/jobs/b", canonical_url="https://acme.example/jobs/b")
+    with_other = _rank_score(conn, config, [a, b])["gh:a"]
+
+    assert with_other == pytest.approx(alone)

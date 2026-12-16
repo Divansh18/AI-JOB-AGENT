@@ -2,10 +2,10 @@
 # embeddings), so tuning these is cheap and reversible:
 #   jobsearch rank --rerun
 
-version: 2
+version: 3
 
 weights:
-  semantic: 40      # percentile-normalised cosine, profile vs JD
+  semantic: 40      # raw cosine, profile vs JD (see semantic_percentile_normalize)
   title: 20         # role tier match
   freshness: 15     # exponential decay on first_seen/posted
   location: 10      # preferred city > India remote > global remote
@@ -29,4 +29,7 @@ employment_adjustments:
 early_career_title_bonus: 5.0
 freshness_halflife_hours: 96
 familiar_skill_weight: 0.35     # a developing skill counts ~1/3 of a core one
-semantic_percentile_normalize: true
+# false: score on raw cosine so a job's score does not depend on which other jobs
+# are in the ranked pool. true spreads scores 0-40 by rank within the pool, which
+# is noise when the pool is small (2-3 jobs after the relevance gate).
+semantic_percentile_normalize: false
