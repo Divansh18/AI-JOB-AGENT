@@ -196,7 +196,7 @@ def apply_filters(conn, config: AppConfig, *, rerun: bool = False) -> StageCount
         if result.passed:
             counts.passed_filters += 1
             if job_repo.row(job.id)["status"] in ("new", "filtered_out"):
-                job_repo.set_status(job.id, "ranked")
+                job_repo.set_status(job.id, "passed_filters")
         else:
             counts.filtered_out += 1
             job_repo.set_status(job.id, "filtered_out")

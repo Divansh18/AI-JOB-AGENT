@@ -10,7 +10,7 @@ from enum import Enum
 class JobStatus(str, Enum):
     NEW = "new"
     FILTERED_OUT = "filtered_out"
-    RANKED = "ranked"
+    PASSED_FILTERS = "passed_filters"
     DISMISSED = "dismissed"
     APPLIED = "applied"
 

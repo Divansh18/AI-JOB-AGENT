@@ -568,3 +568,22 @@ def test_pipeline_max_age_hours_handles_timezone_aware_posted_at(conn, config):
     pipeline_service.run_all(conn, config, skip_discover=True, rerun=True, max_age_hours=72)
 
     assert [row["title"] for row in ScoreRepo(conn).top(10)] == ["Software Engineer"]
+
+
+def test_job_passing_filters_gets_passed_filters_status_even_when_not_scored(conn, config):
+    ids = _ingest(conn, [_posting(external_id="gh:status", title="Software Engineer")])
+    pipeline_service.dedupe(conn)
+    pipeline_service.apply_filters(conn, config)
+
+    assert JobRepo(conn).row(ids[0])["status"] == "passed_filters"
+    assert ScoreRepo(conn).count(stage="rank") == 0
+
+
+def test_migration_0018_renames_legacy_ranked_status(conn, config):
+    ids = _ingest(conn, [_posting(external_id="gh:legacy", title="Software Engineer")])
+    conn.execute("UPDATE jobs SET status='ranked' WHERE id=?", (ids[0],))
+    conn.execute("DELETE FROM schema_migrations WHERE version=18")
+    from jobsearch.persistence.db import migrate
+
+    assert 18 in migrate(conn)
+    assert JobRepo(conn).row(ids[0])["status"] == "passed_filters"
