@@ -106,6 +106,20 @@ STRICT_TARGET_ROLE_PATTERNS = [
     r"\bproduct engineer\b",
 ]
 
+# Target families from the candidate policy that need more than a title match.
+# Each is only accepted when the posting shows software-product work, so e.g.
+# "Founding Designer" or an infrastructure-only staff role stays out.
+GATED_TARGET_ROLE_PATTERNS = [
+    r"\bai.native builder\b",
+    r"\bforward.deployed (?:software |ai |full.?stack )?engineer\b",
+    r"\bfounding (?:software |full.?stack |backend |frontend |ai |product )?engineer\b",
+    r"\bmember (?:of )?technical staff\b",
+]
+GATED_TARGET_TITLE_BLOCKERS = [
+    r"\binfrastructure\b", r"\bsecurity\b", r"\bresearch\b", r"\bsre\b", r"\bdev.?ops\b",
+    r"\bhardware\b", r"\bmobile\b", r"\bandroid\b", r"\bios\b",
+]
+
 AI_TITLE_PATTERNS_REQUIRING_PRODUCT_FOCUS = [
     r"\bai engineer\b",
     r"\bmachine learning engineer\b",
@@ -446,6 +460,11 @@ def strict_target_role_match(normalized_title: str, description_text: str = "") 
     ai_match = _first_match(AI_TITLE_PATTERNS_REQUIRING_PRODUCT_FOCUS, title)
     if ai_match and _first_match(SOFTWARE_PRODUCT_FOCUS_PATTERNS, body):
         return ai_match
+
+    gated = _first_match(GATED_TARGET_ROLE_PATTERNS, title)
+    if gated and not _first_match(GATED_TARGET_TITLE_BLOCKERS, title):
+        if _first_match(SOFTWARE_PRODUCT_FOCUS_PATTERNS, body) or _has_compatible_stack(body):
+            return gated
 
     if re.search(SDK_ENGINEER_PATTERN, title):
         if _first_match(SDK_STACK_FOCUS_PATTERNS, f"{title} {body}"):

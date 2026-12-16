@@ -195,3 +195,41 @@ def test_primary_role_exclusion_rejects_clear_primary_incompatible_stack(descrip
 ])
 def test_skill_aliases(raw, canonical):
     assert canonical_skill(raw) == canonical
+
+
+@pytest.mark.parametrize("title", [
+    "AI Native Builder - Frontend",
+    "Forward Deployed Engineer",
+    "Forward Deployed Software Engineer",
+    "Founding Engineer",
+    "Founding Full-Stack Engineer",
+    "Member of Technical Staff - Platform Eng",
+    "Member Technical Staff - Product Eng",
+    "Applied AI Engineer",
+    "AI Engineer",
+])
+def test_strict_target_role_match_accepts_ai_startup_target_families(title):
+    assert strict_target_role_match(
+        normalize_title(title),
+        "Build product features and APIs with Python, TypeScript and React.",
+    ), title
+
+
+@pytest.mark.parametrize("title", [
+    "Member Technical Staff - Cloud Infrastructure",
+    "Member of Technical Staff, Security",
+    "Founding Designer",
+    "Forward Deployed Strategist",
+    "Threat Research Engineer",
+    "Product Security Engineer",
+])
+def test_strict_target_role_match_still_rejects_non_software_variants(title):
+    assert not strict_target_role_match(
+        normalize_title(title),
+        "Build product features and APIs with Python, TypeScript and React.",
+    ), title
+
+
+def test_gated_target_roles_need_software_work_in_the_description():
+    assert not strict_target_role_match(
+        normalize_title("Founding Engineer"), "Own the sales pipeline and customer relationships.")
