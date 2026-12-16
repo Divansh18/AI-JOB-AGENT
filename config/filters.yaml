@@ -5,7 +5,7 @@
 # a signal is missing, the job is KEPT. Missing a good role costs far more
 # than reading a bad card.
 
-version: 2
+version: 3
 
 titles:
   include_tiers: [core_swe, stack, ai]
