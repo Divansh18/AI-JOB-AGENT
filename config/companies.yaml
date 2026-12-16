@@ -270,9 +270,9 @@ companies:
   ats: greenhouse
   token: comet
   priority: normal
-  active: true
+  active: false
   verified_at: '2026-09-02'
-  notes: 'verified: 3 postings; e.g. DevRel'
+  notes: board 404 (Dec 2026); no board on Greenhouse/Lever/Ashby
 - name: Composio
   ats: ashby
   token: composio
@@ -326,9 +326,9 @@ companies:
   ats: ashby
   token: cursor
   priority: normal
-  active: true
+  active: false
   verified_at: '2026-09-02'
-  notes: 'verified: 119 postings; e.g. Software Engineer, Growth '
+  notes: board 404 (Dec 2026); careers page is custom, no supported ATS found; add roles with jobs add <url>
 - name: Databricks
   ats: greenhouse
   token: databricks
@@ -837,9 +837,9 @@ companies:
   ats: ashby
   token: payabli
   priority: normal
-  active: true
+  active: false
   verified_at: '2026-09-02'
-  notes: 'verified: 10 postings; e.g. Senior Solutions Engineer'
+  notes: board 404 (Dec 2026); no board on Greenhouse/Lever/Ashby
 - name: Paytm
   ats: lever
   token: paytm
@@ -914,9 +914,9 @@ companies:
   ats: greenhouse
   token: postman
   priority: normal
-  active: true
+  active: false
   verified_at: '2026-09-02'
-  notes: 'verified: 66 postings; e.g. Account Development Representative'
+  notes: board 404 since Dec 2026; careers page now uses Workday (postman.wd108.myworkdayjobs.com/careers); add roles with jobs add <url>
 - name: Primer
   ats: ashby
   token: primer
@@ -1243,9 +1243,9 @@ companies:
   ats: greenhouse
   token: udemy
   priority: normal
-  active: true
+  active: false
   verified_at: '2026-09-02'
-  notes: 'verified: 14 postings; e.g. Commercial Account Executive (French Speaking)'
+  notes: board 404 (Dec 2026); no board on Greenhouse/Lever/Ashby
 - name: Unit
   ats: ashby
   token: unit
