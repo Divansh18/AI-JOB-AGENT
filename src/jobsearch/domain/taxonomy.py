@@ -247,6 +247,24 @@ EXCLUDED_ROLE_PATTERNS = [
     r"\bteacher\b",
     r"\binstructor\b",
     r"\bfaculty\b",
+    # Non-engineering functions that used to slip through as "ambiguous".
+    r"\bcontroller\b",
+    r"\bcustomer service\b",
+    r"\blegal\b",
+    r"\b(?:counsel|attorney|paralegal)\b",
+    r"\bhuman resources?\b",
+    r"\bpeople (?:partner|operations|ops|business partner|experience)\b",
+    r"\btalent (?:partner|community|acquisition|sourc\w*)\b",
+    r"\bgeneralist\b",
+    r"\bmarketer\b",
+    r"\bstrategist\b",
+    r"\beconomist\b",
+    r"\bresearcher\b",
+    r"\bproduct design\b",
+    r"\banimator\b",
+    r"\bpresident\b",
+    r"\bservice operations?\b",
+    r"\bwriter\b",
 ]
 
 # Titles without an engineering head-word are only kept as "ambiguous" when
@@ -476,6 +494,12 @@ def classify_title(normalized_title: str) -> TitleAnalysis:
     excluded = _first_match(EXCLUDED_ROLE_PATTERNS, t)
     if excluded:
         return TitleAnalysis(TitleTier.EXCLUDED, excluded, seniority_token, level_token, early)
+
+    # An intern role without an engineering head-word (People Partner Intern,
+    # Product Design Intern, ...) is not a software role. Engineering interns
+    # stay and are deprioritised by the employment filter.
+    if re.search(r"\bintern(?:ship)?\b", t) and not _has_engineering_anchor(t):
+        return TitleAnalysis(TitleTier.EXCLUDED, "non_engineering_intern", seniority_token, level_token, early)
 
     for patterns, tier in (
         (CORE_SWE_PATTERNS, TitleTier.CORE_SWE),

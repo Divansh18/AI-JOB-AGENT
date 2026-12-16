@@ -223,5 +223,212 @@
       "passed": true,
       "rule": null
     }
+  },
+  {
+    "name": "controller_is_finance",
+    "title": "Controller",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "customer_service_specialist",
+    "title": "Customer Service Specialist - Mandarin & English",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "associate_legal_counsel",
+    "title": "associate legal counsel",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "legal_engineer",
+    "title": "Associate Legal Engineer",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "people_partner_intern",
+    "title": "Intern - People Partner",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "product_design_intern",
+    "title": "Product Design Intern - Growth & Communication",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "creative_technology_intern",
+    "title": "Creative Technology, Thrive Intern",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "technical_animator_intern",
+    "title": "Technical Animator, Thrive Intern",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "talent_partner",
+    "title": "Talent Partner",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "talent_community",
+    "title": "Talent Community",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "growth_marketer",
+    "title": "Growth Marketer",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "hr_generalist",
+    "title": "Human Resource Generalist (f/m/d)",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "strategist",
+    "title": "Strategist",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "economist",
+    "title": "Regional Research Economist, Economic Research",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "security_researcher",
+    "title": "Security Researcher",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "president",
+    "title": "President, Bitstamp Europe",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "product_design",
+    "title": "product design",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "service_operation_associate",
+    "title": "Service Operation - Associate",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "software_engineer_intern_kept",
+    "title": "Software Engineer Intern",
+    "expected": {
+      "tier": "core_swe",
+      "passed": true,
+      "rule": null
+    }
+  },
+  {
+    "name": "full_stack_engineer_kept",
+    "title": "Full-Stack Engineer - Ads Engine",
+    "expected": {
+      "tier": "stack",
+      "passed": true,
+      "rule": null
+    }
+  },
+  {
+    "name": "backend_engineer_kept",
+    "title": "Backend Engineer",
+    "expected": {
+      "tier": "stack",
+      "passed": true,
+      "rule": null
+    }
+  },
+  {
+    "name": "ai_engineer_kept",
+    "title": "Applied AI Engineer",
+    "expected": {
+      "tier": "ai",
+      "passed": true,
+      "rule": null
+    }
+  },
+  {
+    "name": "technical_writer",
+    "title": "Technical Writer",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
   }
 ]
