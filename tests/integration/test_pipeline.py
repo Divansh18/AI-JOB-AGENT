@@ -587,3 +587,22 @@ def test_migration_0018_renames_legacy_ranked_status(conn, config):
 
     assert 18 in migrate(conn)
     assert JobRepo(conn).row(ids[0])["status"] == "passed_filters"
+
+
+def test_filter_rerun_does_not_overwrite_applied_or_dismissed_status(conn, config):
+    """A job you applied to or dismissed keeps that status even if it now fails filters."""
+    ids = _ingest(conn, [
+        _posting(external_id="gh:applied", title="Software Engineer",
+                 apply_url="https://acme.example/jobs/a", canonical_url="https://acme.example/jobs/a"),
+        _posting(external_id="gh:dismissed", title="Software Engineer",
+                 apply_url="https://acme.example/jobs/d", canonical_url="https://acme.example/jobs/d"),
+    ])
+    # Both would now fail the filters (stale), as old jobs do.
+    conn.execute("UPDATE jobs SET posted_at='2020-01-01T00:00:00+00:00', first_seen_at='2020-01-01T00:00:00+00:00'")
+    JobRepo(conn).set_status(ids[0], "applied")
+    JobRepo(conn).set_status(ids[1], "dismissed")
+
+    pipeline_service.apply_filters(conn, config, rerun=True)
+
+    assert JobRepo(conn).row(ids[0])["status"] == "applied"
+    assert JobRepo(conn).row(ids[1])["status"] == "dismissed"

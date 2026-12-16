@@ -199,7 +199,9 @@ def apply_filters(conn, config: AppConfig, *, rerun: bool = False) -> StageCount
                 job_repo.set_status(job.id, "passed_filters")
         else:
             counts.filtered_out += 1
-            job_repo.set_status(job.id, "filtered_out")
+            # Never overwrite a status the user set (applied/dismissed).
+            if job_repo.row(job.id)["status"] not in ("applied", "dismissed"):
+                job_repo.set_status(job.id, "filtered_out")
     counts.filter_histogram = filter_repo.rule_histogram()
     Audit(conn).system("filter_complete", passed=counts.passed_filters,
                        filtered_out=counts.filtered_out)
