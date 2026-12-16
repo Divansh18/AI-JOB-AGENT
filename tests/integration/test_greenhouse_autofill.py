@@ -28,7 +28,9 @@ from jobsearch.services.autofill import (
     ATS_LEVER,
     AUTOFILL_STATUS_FILLED_FOR_REVIEW,
     AUTOFILL_STATUS_FAILED,
+    AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED,
     AUTOFILL_STATUS_UNSUPPORTED_ATS,
+    AUTOFILL_STATUS_VERIFICATION_FAILED,
     AutofillResult,
 )
 from jobsearch.services.ashby_autofill import AshbyAutofillAdapter
@@ -53,6 +55,9 @@ class FakeLocator:
 
     def set_input_files(self, path: str) -> None:
         self.page.uploaded[self.selector] = path
+
+    def input_value(self) -> str:
+        return self.page.filled.get(self.selector) or self.page.selected.get(self.selector) or ""
 
 
 class FakePage:
@@ -190,7 +195,7 @@ def _candidate_fields() -> list[ApplicationPlanField]:
         ApplicationPlanField(key="linkedin_url", label="LinkedIn", value="https://linkedin.com/in/asha-example", evidence_ref="fact:4"),
         ApplicationPlanField(key="github_url", label="GitHub", value="https://github.com/asha-example", evidence_ref="fact:5"),
         ApplicationPlanField(key="portfolio_url", label="Portfolio", value="https://asha.dev", evidence_ref="fact:7"),
-        ApplicationPlanField(key="current_location", label="Current location", value="Bengaluru, India", evidence_ref="fact:6"),
+        ApplicationPlanField(key="current_location", label="Current location", value="New Delhi, India", evidence_ref="fact:6"),
     ]
 
 
@@ -258,7 +263,7 @@ def test_greenhouse_adapter_fills_safe_fields_attaches_resume_and_stops_before_s
     assert page.filled["#phone"] == "+91 99999 88888"
     assert page.filled["#job_application_answers_attributes_0_text_value"] == "https://linkedin.com/in/asha-example"
     assert page.filled["#job_application_answers_attributes_1_text_value"] == "https://github.com/asha-example"
-    assert page.filled["#job_application_answers_attributes_2_text_value"] == "Bengaluru, India"
+    assert page.filled["#job_application_answers_attributes_2_text_value"] == "New Delhi, India"
     assert page.uploaded["#resume"] == str(resume_path)
     assert "sponsorship_required" not in filled
     assert result.submitted is False
@@ -349,7 +354,7 @@ def test_lever_adapter_fills_safe_fields_attaches_resume_and_stops_before_submit
     assert page.filled["#urls_LinkedIn"] == "https://linkedin.com/in/asha-example"
     assert page.filled["#urls_GitHub"] == "https://github.com/asha-example"
     assert page.filled["#urls_Portfolio"] == "https://asha.dev"
-    assert page.filled["#location"] == "Bengaluru, India"
+    assert page.filled["#location"] == "New Delhi, India"
     assert page.uploaded["#resume"] == str(resume_path)
     assert "#question_1" not in page.filled
     assert "#question_2" not in page.selected
@@ -435,6 +440,102 @@ def test_lever_adapter_missing_apply_button_fails_safely(tmp_path):
     assert payload["submitted"] is False
 
 
+def test_lever_verification_failure_is_reported_without_retry_or_submission(tmp_path):
+    html = """
+    <html>
+      <body>
+        <div>There was an error verifying your application. Please try again.</div>
+        <button type="submit">Submit application</button>
+      </body>
+    </html>
+    """
+    page = FakeLeverPage(html, (FIXTURES / "lever_application_form.html").read_text(encoding="utf-8"))
+    resume_path = tmp_path / "resume.pdf"
+    resume_path.write_bytes(b"%PDF-1.4\n%stub\n")
+    plan = {
+        "application_id": 8,
+        "application_url": "https://jobs.lever.co/hevodata/6cbbe304-e065-4711-bf3e-756795d2bc2a",
+        "candidate_fields": [field.as_dict() for field in _candidate_fields()],
+        "known_answers": [],
+    }
+
+    result = LeverAutofillAdapter(wait_for_review=False).fill_page(page, plan, resume_path, open_url=False)
+    payload = result.as_dict()
+
+    assert payload["status"] == AUTOFILL_STATUS_VERIFICATION_FAILED
+    assert payload["submitted"] is False
+    assert payload["human_intervention_required"] is True
+    assert payload["errors"] == ["Lever verification failed. Application was not submitted."]
+    assert payload["blockers"] == ["verification_failed"]
+    assert payload["manual_fallback_url"] == plan["application_url"]
+    assert page.clicked_apply == 0
+    assert page.clicked_submit == 0
+    assert page.filled == {}
+    assert page.uploaded == {}
+
+
+def test_lever_submission_success_is_distinguishable_but_not_marked_submitted(tmp_path):
+    html = "<html><body><main>Thank you for applying. Your application has been submitted.</main></body></html>"
+    page = FakeLeverPage(html, (FIXTURES / "lever_application_form.html").read_text(encoding="utf-8"))
+    resume_path = tmp_path / "resume.pdf"
+    resume_path.write_bytes(b"%PDF-1.4\n%stub\n")
+    plan = {
+        "application_id": 8,
+        "application_url": "https://jobs.lever.co/hevodata/123",
+        "candidate_fields": [field.as_dict() for field in _candidate_fields()],
+        "known_answers": [],
+    }
+
+    result = LeverAutofillAdapter(wait_for_review=False).fill_page(page, plan, resume_path, open_url=False)
+    payload = result.as_dict()
+
+    assert payload["status"] == AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED
+    assert payload["submitted"] is False
+    assert payload["blockers"] == ["submission_success_observed"]
+    assert page.clicked_apply == 0
+    assert page.clicked_submit == 0
+
+
+def test_lever_org_named_location_input_fills_verified_current_location(tmp_path):
+    html = """
+    <!doctype html>
+    <html>
+      <body>
+        <form class="application-form">
+          <label for="name">Full name</label>
+          <input id="name" name="name">
+          <label for="email">Email</label>
+          <input id="email" name="email">
+          <div class="application-question">
+            <span>Current Location</span>
+            <input id="org" name="org">
+          </div>
+          <label for="resume">Resume/CV</label>
+          <input id="resume" name="resume" type="file">
+          <button type="submit">Submit application</button>
+        </form>
+      </body>
+    </html>
+    """
+    page = FakeLeverPage(html, html)
+    resume_path = tmp_path / "resume.pdf"
+    resume_path.write_bytes(b"%PDF-1.4\n%stub\n")
+    plan = {
+        "application_id": 8,
+        "application_url": "https://jobs.lever.co/hevodata/6cbbe304-e065-4711-bf3e-756795d2bc2a/apply",
+        "candidate_fields": [field.as_dict() for field in _candidate_fields()],
+        "known_answers": [],
+    }
+
+    result = LeverAutofillAdapter(wait_for_review=False).fill_page(page, plan, resume_path, open_url=True)
+    payload = result.as_dict()
+
+    assert page.filled["#org"] == "New Delhi, India"
+    assert "current_location" in payload["fields_filled"]
+    assert not any(field["name"] == "org" for field in payload["unresolved_fields"])
+    assert payload["submitted"] is False
+
+
 def test_ashby_adapter_fills_safe_fields_safe_custom_answer_and_stops_before_submit(tmp_path):
     html = (FIXTURES / "ashby_application_form.html").read_text(encoding="utf-8")
     page = FakePage(html)
@@ -464,7 +565,7 @@ def test_ashby_adapter_fills_safe_fields_safe_custom_answer_and_stops_before_sub
     assert page.filled["#ashby_linkedin"] == "https://linkedin.com/in/asha-example"
     assert page.filled["#ashby_github"] == "https://github.com/asha-example"
     assert page.filled["#ashby_website"] == "https://asha.dev"
-    assert page.filled["#ashby_location"] == "Bengaluru, India"
+    assert page.filled["#ashby_location"] == "New Delhi, India"
     assert page.filled["#ashby_summary"] == "Backend engineer focused on Python services."
     assert page.uploaded["#ashby_resume"] == str(resume_path)
     assert "#ashby_authorized" not in page.selected
@@ -765,3 +866,43 @@ def test_apply_autofill_cli_invokes_service(tmp_path, monkeypatch):
     payload = json.loads(result.stdout)
     assert payload["application_id"] == app_id
     assert payload["submitted"] is False
+
+
+def test_apply_autofill_cli_reports_lever_verification_failure(tmp_path, monkeypatch):
+    _write_config(tmp_path)
+    conn = connect(tmp_path / "data" / "test.db")
+    migrate(conn)
+    app_id = _seed_plan(conn, tmp_path, apply_url="https://jobs.lever.co/hevodata/123")
+    conn.close()
+
+    def fake_run(conn, config, application_id, **kwargs):
+        return {
+            "autofill_run_id": 100,
+            "application_id": application_id,
+            "ats": "lever",
+            "url": "https://jobs.lever.co/hevodata/123",
+            "fields_detected": [{"key": "email"}],
+            "fields_filled": ["email"],
+            "resume_attached": True,
+            "unresolved_fields": [],
+            "sensitive_fields": [],
+            "human_intervention_required": True,
+            "errors": ["Lever verification failed. Application was not submitted."],
+            "blockers": ["verification_failed"],
+            "status": AUTOFILL_STATUS_VERIFICATION_FAILED,
+            "submitted": False,
+            "manual_fallback_url": "https://jobs.lever.co/hevodata/123",
+        }
+
+    monkeypatch.setattr(application_autofill, "run_attended_autofill", fake_run)
+
+    result = RUNNER.invoke(
+        app,
+        ["apply", "autofill", str(app_id), "--headless", "--no-wait"],
+        env={"JOBSEARCH_ROOT": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+
+    assert result.exit_code == 0, result.stdout
+    assert "Lever verification failed. Application was not submitted." in result.stdout
+    assert "Manual fallback URL: https://jobs.lever.co/hevodata/123" in result.stdout
+    assert f"jobsearch apply open {app_id}" in result.stdout

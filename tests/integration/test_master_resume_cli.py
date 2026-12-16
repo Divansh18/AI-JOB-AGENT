@@ -9,7 +9,7 @@ from jobsearch.cli.main import app
 from jobsearch.domain.candidate import make_fact
 from jobsearch.domain.master_resume import PdfExtraction, PdfLink
 from jobsearch.persistence.db import connect, migrate
-from jobsearch.persistence.repositories import CandidateFactRepo
+from jobsearch.persistence.repositories import CandidateFactRepo, MasterResumeRepo
 
 RUNNER = CliRunner()
 
@@ -150,6 +150,40 @@ def test_resume_master_ingest_surfaces_conflicts_without_overwriting_verified_fa
     assert summary is not None
     assert summary.value == "Different verified summary already stored."
     assert summary.source == "manual_verified"
+
+
+def test_resume_master_ingest_resolves_registered_path_case_mismatch(tmp_path, monkeypatch):
+    _write_config(tmp_path)
+    actual = tmp_path / "assets" / "resume" / "Divansh_SE.pdf"
+    actual.parent.mkdir(parents=True, exist_ok=True)
+    actual.write_bytes(b"%PDF-1.4\n%deterministic test stub\n")
+    env = {"JOBSEARCH_ROOT": str(tmp_path)}
+    seen_paths: list[Path] = []
+
+    def extractor(path: Path) -> PdfExtraction:
+        seen_paths.append(path)
+        return _sample_extraction(path)
+
+    conn = connect(tmp_path / "data" / "test.db")
+    migrate(conn)
+    MasterResumeRepo(conn).register(
+        identity="master_v1",
+        version=1,
+        file_path="assets/resume/divansh_se.pdf",
+        active=True,
+        page_limit=1,
+        file_hash="seeded",
+    )
+    conn.close()
+    monkeypatch.setattr("jobsearch.services.master_resume.extract_pdf_resume", extractor)
+
+    ingested = RUNNER.invoke(app, ["resume", "master", "ingest", "--json"], env=env)
+
+    assert ingested.exit_code == 0, ingested.stdout
+    assert seen_paths == [actual.resolve()]
+    payload = json.loads(ingested.stdout)
+    assert payload["master_resume"]["file_path"] == "assets/resume/divansh_se.pdf"
+    assert payload["imported_count"] > 0
 
 
 def test_resume_master_register_fails_when_pdf_is_missing(tmp_path):

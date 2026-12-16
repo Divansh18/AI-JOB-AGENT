@@ -28,7 +28,7 @@ from ..services.application_intelligence_context import (
 from ..services.audit import Audit
 from .cache import ResponseCache
 from .cost import BudgetGuard, estimate_cost_usd, to_inr
-from .provider import LLMError, LLMUnavailableError, get_provider, prompt_hash
+from .provider import LLMError, LLMParseError, LLMUnavailableError, get_provider, prompt_hash
 from .schemas import APPLICATION_INTELLIGENCE_JSON_SPEC, LlmJobInsightExtraction
 
 SYSTEM_TEMPLATE = """You provide bounded JD intelligence for one already-screened job.
@@ -52,6 +52,39 @@ USER_TEMPLATE = """DETERMINISTIC_CONTEXT_JSON
 
 class ApplicationIntelligenceError(Exception):
     pass
+
+
+def cached_job_intelligence_report(conn, config, job_id: int) -> ApplicationIntelligenceReport | None:
+    """Return a valid matching JD-intelligence artifact without provider/budget work."""
+    settings = config.settings.llm
+    purpose = PURPOSE_JOB_INTELLIGENCE
+    prompt_version = str(getattr(settings, "prompt_version", DEFAULT_PROMPT_VERSION) or DEFAULT_PROMPT_VERSION)
+    model = str(getattr(settings, "model", "") or "unknown")
+    provider_name = str(getattr(settings, "provider", "") or "unknown")
+    try:
+        context = build_application_intelligence_context(
+            conn,
+            config,
+            job_id,
+            purpose=purpose,
+            prompt_version=prompt_version,
+            max_jd_chars=int(getattr(settings, "max_jd_chars", 6000)),
+            max_context_chars=_context_payload_budget(int(getattr(settings, "max_input_chars", 16000))),
+        )
+    except ApplicationIntelligenceContextError:
+        return None
+    fingerprint = context_fingerprint(context, model=model)
+    existing = LlmArtifactRepo(conn).find_valid(
+        job_id=job_id,
+        purpose=purpose,
+        prompt_version=prompt_version,
+        provider=provider_name,
+        model=model,
+        context_fingerprint=fingerprint,
+    )
+    if existing is None:
+        return None
+    return replace(_report_from_row(existing), from_cache=True)
 
 
 def analyze_job_intelligence(conn, config, job_id: int) -> ApplicationIntelligenceReport:
@@ -175,20 +208,78 @@ def analyze_job_intelligence(conn, config, job_id: int) -> ApplicationIntelligen
             errors=[f"provider_unavailable: {reason}"],
         )
 
-    try:
-        result = provider.complete(
-            system=system,
-            user=user,
-            schema=LlmJobInsightExtraction,
-            purpose=purpose,
-        )
-    except LLMError as exc:
+    result = None
+    parse_errors: list[str] = []
+    max_attempts = 2
+    for attempt in range(1, max_attempts + 1):
+        if attempt > 1:
+            retry_budget_error = _budget_error(conn, settings, model, system, user)
+            if retry_budget_error:
+                return _save_report(
+                    conn,
+                    _base_report(
+                        context,
+                        provider_name=provider.name,
+                        model=provider.model,
+                        fingerprint=fingerprint,
+                        prompt_hash_value=phash,
+                    ),
+                    context=context,
+                    status="blocked",
+                    errors=[*parse_errors, retry_budget_error],
+                )
+        try:
+            result = provider.complete(
+                system=system,
+                user=user,
+                schema=LlmJobInsightExtraction,
+                purpose=purpose,
+            )
+            break
+        except LLMParseError as exc:
+            error = f"LLMParseError attempt {attempt}/{max_attempts}: {exc}"
+            parse_errors.append(error)
+            Audit(conn).human(
+                "llm_application_intelligence_parse_failure",
+                "job",
+                job_id,
+                purpose=purpose,
+                provider=provider.name,
+                model=provider.model,
+                attempt=attempt,
+                retrying=attempt < max_attempts,
+                error=str(exc)[:500],
+            )
+            if attempt == max_attempts:
+                return _save_report(
+                    conn,
+                    _base_report(
+                        context,
+                        provider_name=provider.name,
+                        model=provider.model,
+                        fingerprint=fingerprint,
+                        prompt_hash_value=phash,
+                    ),
+                    context=context,
+                    status="failed",
+                    errors=parse_errors,
+                )
+        except LLMError as exc:
+            return _save_report(
+                conn,
+                _base_report(context, provider_name=provider.name, model=provider.model, fingerprint=fingerprint, prompt_hash_value=phash),
+                context=context,
+                status="failed",
+                errors=[f"{type(exc).__name__}: {exc}"],
+            )
+
+    if result is None:
         return _save_report(
             conn,
             _base_report(context, provider_name=provider.name, model=provider.model, fingerprint=fingerprint, prompt_hash_value=phash),
             context=context,
             status="failed",
-            errors=[f"{type(exc).__name__}: {exc}"],
+            errors=["provider_returned_no_result"],
         )
 
     cost_inr = to_inr(result.usage.cost_usd, getattr(settings, "usd_to_inr", 88.0))

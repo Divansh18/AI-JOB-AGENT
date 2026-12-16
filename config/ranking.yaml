@@ -14,10 +14,10 @@ weights:
 
 # Applied after the weighted sum. These encode the graded YOE policy.
 yoe_adjustments:
-  strong: 4.0       # 0-2 years required
-  ok: 0.0           # <=3 years preferred
+  strong: 4.0       # fresher/graduate/0-1/0-2/1+/1-2 required
+  ok: 0.0           # acceptable but less targeted entry wording
   unknown: 0.0      # nothing stated
-  penalty: -8.0     # 3 years required
+  penalty: -8.0     # 2-3 years preferred-only stretch
   soft_high: -15.0  # 4+ years preferred but not required
 
 employment_adjustments:

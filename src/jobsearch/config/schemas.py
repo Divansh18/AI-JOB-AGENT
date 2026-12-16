@@ -26,14 +26,15 @@ class SkillSet(BaseModel):
 class Profile(BaseModel):
     """Phase 0 profile: preferences and skills only.
 
-    Deliberately contains NO numeric years-of-experience field and no
-    employment claims. Experience is described qualitatively as a stage, and
-    the verified Truth Store (Phase 1) will hold exact dates and evidence.
-    Nothing in this file is ever used to generate text about the candidate.
+    Deliberately contains no structured years-of-experience field. Experience
+    is described qualitatively for matching, and the verified Truth Store
+    holds application-facing dates and evidence. Nothing in this file is ever
+    used to generate candidate claims.
     """
 
     experience_stage: str = "early_career"
     target_roles: list[str] = Field(default_factory=list)
+    allow_non_target_queue_role_patterns: list[str] = Field(default_factory=list)
     skills: SkillSet = Field(default_factory=SkillSet)
     preferred_locations: list[str] = Field(default_factory=list)
     remote_ok: bool = True
@@ -267,6 +268,37 @@ class DigestSettings(BaseModel):
     followup_days: int = 7
 
 
+class ApplicationQueueSettings(BaseModel):
+    min_score: float = 60.0
+    allow_adjacent_engineering_roles: bool = True
+
+
+class AutonomousApplySettings(BaseModel):
+    daily_application_cap: int = 3
+    max_deep_analysis_per_day: int = 6
+    min_deterministic_score: float = 60.0
+    min_llm_fit_score: float = 70.0
+    allowed_llm_fit_verdicts: list[str] = Field(
+        default_factory=lambda: ["strong_match", "worth_applying"]
+    )
+    allowed_employment_types: list[str] = Field(
+        default_factory=lambda: ["full_time", "permanent", "unknown"]
+    )
+    excluded_employment_types: list[str] = Field(
+        default_factory=lambda: ["contract", "freelance", "temporary", "part_time", "internship"]
+    )
+    allowed_ats: list[str] = Field(default_factory=lambda: ["greenhouse", "lever", "ashby"])
+    freshness_window_days: int = 45
+    per_company_daily_cap: int = 1
+    require_submission_approval: bool = True
+    auto_submit_enabled: bool = False
+    auto_approve_answer_drafts: bool = False
+    draft_answers: bool = True
+    use_llm_job_intelligence: bool = True
+    use_llm_resume_wording: bool = False
+    headless: bool = False
+
+
 class Settings(BaseModel):
     timezone: str = "Asia/Kolkata"
     db_path: str = "data/jobsearch.db"
@@ -274,3 +306,5 @@ class Settings(BaseModel):
     http: HttpSettings = Field(default_factory=HttpSettings)
     llm: LlmSettings = Field(default_factory=LlmSettings)
     digest: DigestSettings = Field(default_factory=DigestSettings)
+    application_queue: ApplicationQueueSettings = Field(default_factory=ApplicationQueueSettings)
+    autonomous_apply: AutonomousApplySettings = Field(default_factory=AutonomousApplySettings)

@@ -15,6 +15,16 @@ from ..domain.application_intelligence import (
     ResumeWordingRequest,
     ResumeWordingSuggestion,
 )
+from ..domain.autonomous_application import (
+    ApplicationSubmissionAttempt,
+    AutonomousApplyDecision,
+)
+from ..domain.application_queue import (
+    ApplicationQueueEntry,
+    ApplicationQueueStatus,
+    QUEUE_FINAL_STATUSES,
+    QUEUE_HIDDEN_STATUSES,
+)
 from ..domain.application_planner import ApplicationPlan
 from ..domain.candidate import CandidateFact, VerifiedAnswer
 from ..domain.master_resume import MasterResumeRecord
@@ -185,6 +195,77 @@ def _row_to_resume_wording_artifact(row: sqlite3.Row) -> ResumeWordingArtifact:
             if "promoted_application_id" in row.keys() and row["promoted_application_id"] is not None
             else None
         ),
+        created_at=parse_dt(row["created_at"]),
+    )
+
+
+def _row_to_application_queue_entry(row: sqlite3.Row) -> ApplicationQueueEntry:
+    return ApplicationQueueEntry(
+        queue_id=row["id"],
+        application_id=row["application_id"],
+        job_id=row["job_id"],
+        ats=row["ats"],
+        status=row["status"],
+        priority_score=float(row["priority_score"] or 0),
+        rank_score=float(row["rank_score"] or 0),
+        fit_score=float(row["fit_score"]) if row["fit_score"] is not None else None,
+        freshness_score=float(row["freshness_score"]) if row["freshness_score"] is not None else None,
+        company=row["company_name_raw"],
+        role=row["title"],
+        application_url=row["apply_url"],
+        resume_variant_id=row["resume_variant_id"],
+        resume_source=row["resume_source"],
+        resume_path=row["resume_path"],
+        last_autofill_run_id=row["last_autofill_run_id"],
+        handoff_reason=row["handoff_reason"],
+        handoff_details=json.loads(row["handoff_details"]) if row["handoff_details"] else {},
+        final_status=row["final_status"],
+        final_note=row["final_note"],
+        created_at=parse_dt(row["created_at"]),
+        updated_at=parse_dt(row["updated_at"]),
+        completed_at=parse_dt(row["completed_at"]),
+    )
+
+
+def _row_to_autonomous_apply_decision(row: sqlite3.Row) -> AutonomousApplyDecision:
+    return AutonomousApplyDecision(
+        decision_id=row["id"],
+        job_id=row["job_id"],
+        application_id=row["application_id"],
+        queue_id=row["queue_id"],
+        decision=row["decision"],
+        reasons=json.loads(row["reasons_json"]) if row["reasons_json"] else [],
+        ats=row["ats"],
+        deterministic_score=float(row["deterministic_score"]) if row["deterministic_score"] is not None else None,
+        llm_artifact_id=row["llm_artifact_id"],
+        llm_fit_verdict=row["llm_fit_verdict"],
+        llm_fit_score=float(row["llm_fit_score"]) if row["llm_fit_score"] is not None else None,
+        resume_variant_id=row["resume_variant_id"],
+        resume_source=row["resume_source"],
+        answer_draft_ids=json.loads(row["answer_draft_ids_json"]) if row["answer_draft_ids_json"] else [],
+        autofill_run_id=row["autofill_run_id"],
+        submission_attempt_id=row["submission_attempt_id"],
+        policy_snapshot=json.loads(row["policy_snapshot_json"]) if row["policy_snapshot_json"] else {},
+        evidence_refs=json.loads(row["evidence_refs_json"]) if row["evidence_refs_json"] else [],
+        details=json.loads(row["details_json"]) if row["details_json"] else {},
+        created_at=parse_dt(row["created_at"]),
+    )
+
+
+def _row_to_application_submission_attempt(row: sqlite3.Row) -> ApplicationSubmissionAttempt:
+    return ApplicationSubmissionAttempt(
+        attempt_id=row["id"],
+        application_id=row["application_id"],
+        job_id=row["job_id"],
+        ats=row["ats"],
+        status=row["status"],
+        submitted=bool(row["submitted"]),
+        autofill_run_id=row["autofill_run_id"],
+        decision_id=row["decision_id"],
+        auto_submit_enabled=bool(row["auto_submit_enabled"]),
+        confirmation=row["confirmation"],
+        failure_reason=row["failure_reason"],
+        result=json.loads(row["result_json"]) if row["result_json"] else {},
         created_at=parse_dt(row["created_at"]),
     )
 
@@ -498,6 +579,11 @@ class ScoreRepo:
         return self.conn.execute(
             "SELECT * FROM job_scores WHERE job_id=? AND stage=?", (job_id, stage)).fetchone()
 
+    def count(self, *, stage: str = "rank") -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) c FROM job_scores WHERE stage=?", (stage,)
+        ).fetchone()["c"]
+
 
 class EmbeddingRepo:
     def __init__(self, conn: sqlite3.Connection):
@@ -727,6 +813,409 @@ class ApplicationAutofillRunRepo:
             """,
             (application_id,),
         ).fetchall()
+
+
+class ApplicationQueueRepo:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def candidate_jobs(
+        self,
+        *,
+        limit: int,
+        min_score: float = 0.0,
+    ) -> list[sqlite3.Row]:
+        excluded_queue_statuses = sorted({*QUEUE_FINAL_STATUSES, ApplicationQueueStatus.VERIFICATION_FAILED.value})
+        placeholders = ",".join("?" for _ in excluded_queue_statuses)
+        return self.conn.execute(
+            f"""
+            SELECT j.id AS job_id, j.title, j.title_normalized, j.company_name_raw, j.apply_url,
+                   j.location_raw, j.remote_type, j.remote_scope, j.employment_type,
+                   j.description_text, j.first_seen_at, s.score, s.components, s.flags, f.signals,
+                   a.id AS application_id, a.status AS application_status,
+                   q.status AS queue_status
+            FROM job_scores s
+            JOIN jobs j ON j.id = s.job_id
+            JOIN filter_results f ON f.job_id = j.id AND f.passed = 1
+            LEFT JOIN applications a ON a.job_id = j.id
+            LEFT JOIN application_queue_entries q ON q.job_id = j.id
+            WHERE s.stage = 'rank'
+              AND s.score >= ?
+              AND j.id NOT IN (SELECT duplicate_job_id FROM job_duplicates)
+              AND j.status NOT IN ('dismissed', 'applied')
+              AND (a.id IS NULL OR a.status = 'to_apply')
+              AND (q.id IS NULL OR q.status NOT IN ({placeholders}))
+            ORDER BY s.score DESC, j.first_seen_at DESC, j.id ASC
+            LIMIT ?
+            """,
+            (min_score, *excluded_queue_statuses, limit),
+        ).fetchall()
+
+    def upsert_ready(self, entry: ApplicationQueueEntry) -> ApplicationQueueEntry:
+        now = iso(utcnow())
+        self.conn.execute(
+            """
+            INSERT INTO application_queue_entries
+                (application_id, job_id, ats, status, priority_score, rank_score,
+                 fit_score, freshness_score, resume_variant_id, resume_source,
+                 resume_path, handoff_details, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(application_id) DO UPDATE SET
+                ats=excluded.ats,
+                status=excluded.status,
+                priority_score=excluded.priority_score,
+                rank_score=excluded.rank_score,
+                fit_score=excluded.fit_score,
+                freshness_score=excluded.freshness_score,
+                resume_variant_id=excluded.resume_variant_id,
+                resume_source=excluded.resume_source,
+                resume_path=excluded.resume_path,
+                handoff_reason=NULL,
+                handoff_details=excluded.handoff_details,
+                final_status=NULL,
+                final_note=NULL,
+                completed_at=NULL,
+                updated_at=excluded.updated_at
+            """,
+            (
+                entry.application_id,
+                entry.job_id,
+                entry.ats,
+                entry.status,
+                entry.priority_score,
+                entry.rank_score,
+                entry.fit_score,
+                entry.freshness_score,
+                entry.resume_variant_id,
+                entry.resume_source,
+                entry.resume_path,
+                json.dumps(entry.handoff_details, ensure_ascii=True, sort_keys=True),
+                now,
+                now,
+            ),
+        )
+        return self.get_by_application(entry.application_id)
+
+    def get_by_application(self, application_id: int) -> ApplicationQueueEntry | None:
+        row = self.conn.execute(
+            """
+            SELECT q.*, j.title, j.company_name_raw, j.apply_url
+            FROM application_queue_entries q
+            JOIN jobs j ON j.id = q.job_id
+            WHERE q.application_id=?
+            """,
+            (application_id,),
+        ).fetchone()
+        return _row_to_application_queue_entry(row) if row is not None else None
+
+    def list(
+        self,
+        *,
+        status: str | None = None,
+        include_final: bool = False,
+        limit: int = 50,
+    ) -> list[ApplicationQueueEntry]:
+        sql = """
+            SELECT q.*, j.title, j.company_name_raw, j.apply_url
+            FROM application_queue_entries q
+            JOIN jobs j ON j.id = q.job_id
+            WHERE 1=1
+        """
+        params: list[Any] = []
+        if status:
+            sql += " AND q.status=?"
+            params.append(status)
+        elif not include_final:
+            placeholders = ",".join("?" for _ in QUEUE_HIDDEN_STATUSES)
+            sql += f" AND q.status NOT IN ({placeholders})"
+            params.extend(sorted(QUEUE_HIDDEN_STATUSES))
+        sql += " ORDER BY q.priority_score DESC, q.updated_at DESC, q.id ASC LIMIT ?"
+        params.append(limit)
+        rows = self.conn.execute(sql, tuple(params)).fetchall()
+        return [_row_to_application_queue_entry(row) for row in rows]
+
+    def next_ready(self) -> ApplicationQueueEntry | None:
+        row = self.conn.execute(
+            """
+            SELECT q.*, j.title, j.company_name_raw, j.apply_url
+            FROM application_queue_entries q
+            JOIN jobs j ON j.id = q.job_id
+            WHERE q.status IN ('ready', 'handoff')
+            ORDER BY
+                CASE q.status WHEN 'handoff' THEN 0 ELSE 1 END,
+                q.priority_score DESC,
+                q.updated_at DESC,
+                q.id ASC
+            LIMIT 1
+            """
+        ).fetchone()
+        return _row_to_application_queue_entry(row) if row is not None else None
+
+    def mark_not_actionable(self, job_id: int, *, reason: str, details: dict[str, Any] | None = None) -> None:
+        now = iso(utcnow())
+        protected_statuses = sorted({*QUEUE_FINAL_STATUSES, ApplicationQueueStatus.VERIFICATION_FAILED.value})
+        placeholders = ",".join("?" for _ in protected_statuses)
+        self.conn.execute(
+            f"""
+            UPDATE application_queue_entries
+            SET status=?,
+                handoff_reason=?,
+                handoff_details=?,
+                updated_at=?
+            WHERE job_id=?
+              AND status NOT IN ({placeholders})
+            """,
+            (
+                ApplicationQueueStatus.NOT_ACTIONABLE.value,
+                reason,
+                json.dumps(details or {}, ensure_ascii=True, sort_keys=True),
+                now,
+                job_id,
+                *protected_statuses,
+            ),
+        )
+
+    def update_status(
+        self,
+        application_id: int,
+        *,
+        status: str,
+        last_autofill_run_id: int | None = None,
+        handoff_reason: str | None = None,
+        handoff_details: dict[str, Any] | None = None,
+        final_status: str | None = None,
+        final_note: str | None = None,
+        completed: bool = False,
+    ) -> ApplicationQueueEntry | None:
+        now = iso(utcnow())
+        self.conn.execute(
+            """
+            UPDATE application_queue_entries
+            SET status=?,
+                last_autofill_run_id=COALESCE(?, last_autofill_run_id),
+                handoff_reason=?,
+                handoff_details=?,
+                final_status=?,
+                final_note=COALESCE(?, final_note),
+                completed_at=CASE WHEN ? THEN ? ELSE completed_at END,
+                updated_at=?
+            WHERE application_id=?
+            """,
+            (
+                status,
+                last_autofill_run_id,
+                handoff_reason,
+                json.dumps(handoff_details or {}, ensure_ascii=True, sort_keys=True),
+                final_status,
+                final_note,
+                int(completed),
+                now,
+                now,
+                application_id,
+            ),
+        )
+        return self.get_by_application(application_id)
+
+
+class AutonomousApplyDecisionRepo:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def create(self, decision: AutonomousApplyDecision) -> AutonomousApplyDecision:
+        now = iso(utcnow())
+        cur = self.conn.execute(
+            """
+            INSERT INTO autonomous_apply_decisions
+                (job_id, application_id, queue_id, decision, reasons_json, ats,
+                 deterministic_score, llm_artifact_id, llm_fit_verdict, llm_fit_score,
+                 resume_variant_id, resume_source, answer_draft_ids_json,
+                 autofill_run_id, submission_attempt_id, policy_snapshot_json,
+                 evidence_refs_json, details_json, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                decision.job_id,
+                decision.application_id,
+                decision.queue_id,
+                decision.decision,
+                json.dumps(decision.reasons, ensure_ascii=True, sort_keys=True),
+                decision.ats,
+                decision.deterministic_score,
+                decision.llm_artifact_id,
+                decision.llm_fit_verdict,
+                decision.llm_fit_score,
+                decision.resume_variant_id,
+                decision.resume_source,
+                json.dumps(decision.answer_draft_ids, ensure_ascii=True, sort_keys=True),
+                decision.autofill_run_id,
+                decision.submission_attempt_id,
+                json.dumps(decision.policy_snapshot, ensure_ascii=True, sort_keys=True),
+                json.dumps(decision.evidence_refs, ensure_ascii=True, sort_keys=True),
+                json.dumps(decision.details, ensure_ascii=True, sort_keys=True),
+                now,
+            ),
+        )
+        return self.get(int(cur.lastrowid))
+
+    def get(self, decision_id: int) -> AutonomousApplyDecision | None:
+        row = self.conn.execute(
+            "SELECT * FROM autonomous_apply_decisions WHERE id=?",
+            (decision_id,),
+        ).fetchone()
+        return _row_to_autonomous_apply_decision(row) if row is not None else None
+
+    def update_artifacts(
+        self,
+        decision_id: int,
+        *,
+        answer_draft_ids: list[int] | None = None,
+        autofill_run_id: int | None = None,
+        submission_attempt_id: int | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> AutonomousApplyDecision | None:
+        current = self.get(decision_id)
+        if current is None:
+            return None
+        merged_details = dict(current.details)
+        if details:
+            merged_details.update(details)
+        self.conn.execute(
+            """
+            UPDATE autonomous_apply_decisions
+            SET answer_draft_ids_json=?,
+                autofill_run_id=COALESCE(?, autofill_run_id),
+                submission_attempt_id=COALESCE(?, submission_attempt_id),
+                details_json=?
+            WHERE id=?
+            """,
+            (
+                json.dumps(
+                    answer_draft_ids if answer_draft_ids is not None else current.answer_draft_ids,
+                    ensure_ascii=True,
+                    sort_keys=True,
+                ),
+                autofill_run_id,
+                submission_attempt_id,
+                json.dumps(merged_details, ensure_ascii=True, sort_keys=True),
+                decision_id,
+            ),
+        )
+        return self.get(decision_id)
+
+    def latest_for_job(self, job_id: int) -> AutonomousApplyDecision | None:
+        row = self.conn.execute(
+            """
+            SELECT * FROM autonomous_apply_decisions
+            WHERE job_id=?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            (job_id,),
+        ).fetchone()
+        return _row_to_autonomous_apply_decision(row) if row is not None else None
+
+    def list_recent(self, *, limit: int = 50) -> list[AutonomousApplyDecision]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM autonomous_apply_decisions
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_row_to_autonomous_apply_decision(row) for row in rows]
+
+    def count_decisions_since(self, *, decision: str, since: str) -> int:
+        row = self.conn.execute(
+            """
+            SELECT COUNT(*) AS c
+            FROM autonomous_apply_decisions
+            WHERE decision=? AND created_at >= ?
+            """,
+            (decision, since),
+        ).fetchone()
+        return int(row["c"] or 0)
+
+
+class ApplicationSubmissionAttemptRepo:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def create(self, attempt: ApplicationSubmissionAttempt) -> ApplicationSubmissionAttempt:
+        now = iso(utcnow())
+        cur = self.conn.execute(
+            """
+            INSERT INTO application_submission_attempts
+                (application_id, job_id, ats, status, submitted, autofill_run_id,
+                 decision_id, auto_submit_enabled, confirmation, failure_reason,
+                 result_json, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                attempt.application_id,
+                attempt.job_id,
+                attempt.ats,
+                attempt.status,
+                int(attempt.submitted),
+                attempt.autofill_run_id,
+                attempt.decision_id,
+                int(attempt.auto_submit_enabled),
+                attempt.confirmation,
+                attempt.failure_reason,
+                json.dumps(attempt.result, ensure_ascii=True, sort_keys=True),
+                now,
+            ),
+        )
+        return self.get(int(cur.lastrowid))
+
+    def get(self, attempt_id: int) -> ApplicationSubmissionAttempt | None:
+        row = self.conn.execute(
+            "SELECT * FROM application_submission_attempts WHERE id=?",
+            (attempt_id,),
+        ).fetchone()
+        return _row_to_application_submission_attempt(row) if row is not None else None
+
+    def list_by_application(self, application_id: int) -> list[ApplicationSubmissionAttempt]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM application_submission_attempts
+            WHERE application_id=?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (application_id,),
+        ).fetchall()
+        return [_row_to_application_submission_attempt(row) for row in rows]
+
+    def count_submitted_since(self, since: str) -> int:
+        row = self.conn.execute(
+            """
+            SELECT COUNT(*) AS c
+            FROM application_submission_attempts
+            WHERE submitted=1 AND status='submitted' AND created_at >= ?
+            """,
+            (since,),
+        ).fetchone()
+        return int(row["c"] or 0)
+
+    def count_submitted_for_company_since(
+        self,
+        *,
+        company_normalized: str,
+        since: str,
+    ) -> int:
+        row = self.conn.execute(
+            """
+            SELECT COUNT(*) AS c
+            FROM application_submission_attempts asa
+            JOIN jobs j ON j.id = asa.job_id
+            WHERE asa.submitted=1
+              AND asa.status='submitted'
+              AND asa.created_at >= ?
+              AND j.company_normalized=?
+            """,
+            (since, company_normalized),
+        ).fetchone()
+        return int(row["c"] or 0)
 
 
 class CandidateFactRepo:
@@ -1631,3 +2120,15 @@ class LlmCallRepo:
             sql += " WHERE ts >= ?"
             params = (since,)
         return float(self.conn.execute(sql, params).fetchone()["s"])
+
+    def count_since(self, *, purpose: str | None = None, since: str | None = None) -> int:
+        sql = "SELECT COUNT(*) AS c FROM llm_calls WHERE 1=1"
+        params: list[Any] = []
+        if purpose:
+            sql += " AND purpose=?"
+            params.append(purpose)
+        if since:
+            sql += " AND ts >= ?"
+            params.append(since)
+        row = self.conn.execute(sql, tuple(params)).fetchone()
+        return int(row["c"] or 0)

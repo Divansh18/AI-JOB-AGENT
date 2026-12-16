@@ -20,16 +20,16 @@ from enum import Enum
 class YoeVerdict(str, Enum):
     """Graded experience verdict.
 
-    Deliberately graded rather than binary: the approved policy is to keep
-    ambitious roles and penalise them in ranking, not to drop them.
+    Deliberately graded rather than binary. For the current early-career
+    profile, a required entry bar above one year is a hard exclusion.
     """
 
     UNKNOWN = "unknown"          # nothing stated -> keep, no adjustment
-    STRONG = "strong"            # 0-2 required -> keep, bonus
-    OK = "ok"                    # <=3 preferred -> keep, no penalty
-    PENALTY = "penalty"          # 3 required -> keep, ranking penalty
+    STRONG = "strong"            # fresher/0-1/0-2/1+/1-2 -> keep, bonus
+    OK = "ok"                    # acceptable but less targeted, no bonus
+    PENALTY = "penalty"          # preferred-only stretch, ranking penalty
     SOFT_HIGH = "soft_high"      # 4+ but only preferred -> keep, big penalty
-    HARD_HIGH = "hard_high"      # 4+ explicitly required -> filter out
+    HARD_HIGH = "hard_high"      # required minimum >1 -> filter out
 
 
 NUMBER_WORDS = {
@@ -50,6 +50,7 @@ YOE_NEGATIVE_GUARDS = [
     r"\d+\s*years?\s+in a row",
     r"(grown|growing|profitable|remote)\s+(for\s+)?\d+\s*years?",
     r"\d+\s*year (visa|contract|bond|vesting|cliff)",
+    r"some\s+senior\s+openings?\s+require\s+\d+\+?\s*years?",
 ]
 
 # Ordered: the first matching pattern wins for a given text span.
@@ -80,6 +81,7 @@ PREFERRED_CUES = [
 FRESHER_CUES = [
     "fresher", "freshers", "no prior experience", "no experience required",
     "entry level", "entry-level", "new grad", "recent graduate",
+    "graduate engineer", "graduate software", "graduate developer",
     "final year student", "0-1 year", "0-2 year", "campus hire",
 ]
 
@@ -137,10 +139,12 @@ def _modality_for(context: str) -> str:
 def extract_yoe(text: str, *, window: int = 90) -> YoeAnalysis:
     """Extract years-of-experience requirements and grade them.
 
-    Grading policy (approved):
-        0-2 required -> STRONG      3 required   -> PENALTY
-        <=3 preferred -> OK         4+ preferred -> SOFT_HIGH
-        4+ required  -> HARD_HIGH   nothing      -> UNKNOWN
+    Grading policy for the current early-career profile:
+        fresher/0-1/0-2/1+/1-2 required -> STRONG
+        required minimum >1              -> HARD_HIGH
+        2-3 preferred-only               -> PENALTY
+        4+ preferred-only                -> SOFT_HIGH
+        nothing stated                   -> UNKNOWN
     """
     if not text:
         return YoeAnalysis(YoeVerdict.UNKNOWN, None, None)
@@ -190,25 +194,30 @@ def extract_yoe(text: str, *, window: int = 90) -> YoeAnalysis:
     req = [m for m in mentions if m.modality in ("required", "unknown")]
     pref = [m for m in mentions if m.modality == "preferred"]
 
-    required_min = min((m.min_years for m in req), default=None)
+    required_min = max((m.min_years for m in req), default=None)
     preferred_min = min((m.min_years for m in pref), default=None)
 
     if required_min is not None:
-        if required_min <= 2:
+        required_mentions = [m for m in req if m.min_years == required_min]
+        max_for_entry_bar = min(
+            (m.max_years for m in required_mentions if m.max_years is not None),
+            default=None,
+        )
+        if required_min <= 1 and (max_for_entry_bar is None or max_for_entry_bar <= 2):
             verdict = YoeVerdict.STRONG
-        elif required_min == 3:
-            verdict = YoeVerdict.PENALTY
+        elif required_min <= 1:
+            verdict = YoeVerdict.OK
         else:
             verdict = YoeVerdict.HARD_HIGH
     elif preferred_min is not None:
-        verdict = YoeVerdict.OK if preferred_min <= 3 else YoeVerdict.SOFT_HIGH
+        if preferred_min <= 1:
+            verdict = YoeVerdict.OK
+        elif preferred_min <= 3:
+            verdict = YoeVerdict.PENALTY
+        else:
+            verdict = YoeVerdict.SOFT_HIGH
     else:
         verdict = YoeVerdict.UNKNOWN
-
-    # A explicit fresher cue overrides a high requirement elsewhere in the
-    # text (common in JDs that list several role levels in one posting).
-    if fresher and verdict in (YoeVerdict.HARD_HIGH, YoeVerdict.SOFT_HIGH):
-        verdict = YoeVerdict.PENALTY
 
     evidence = "; ".join(f"{m.snippet} [{m.modality}]" for m in mentions[:4])
     return YoeAnalysis(verdict, required_min, preferred_min, mentions, evidence)

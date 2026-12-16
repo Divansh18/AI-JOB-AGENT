@@ -1,158 +1,132 @@
-# jobsearch — Phase 0
+# AI Job Search and Application Agent
 
-Personal job discovery, ranking and application ledger.
+Personal job discovery, ranking, resume intelligence, application planning, attended ATS autofill, and application queue tracking.
 
-**Scope:** `discover → normalize → dedupe → hard-filter → rank → daily digest → application ledger`
+## Current Scope
 
-Phase 0 runs with **zero recurring AI cost**. Embeddings run locally on CPU; the
-LLM layer is present but disabled.
+Implemented stages:
 
-## Quick start
+- Phase 0: discover jobs, normalize, dedupe, hard-filter, rank, and generate HTML digests.
+- Phase 1A-1D: verified Candidate Truth Store, application profile, answer bank, MasterResume ingestion, ResumeVariant persistence, PDF output, and actual one-page PDF page-count validation.
+- Phase 2A-2B: application planner, application queue, human handoff state, and attended Greenhouse/Lever/Ashby autofill with resume upload.
+- Phase 2C: optional grounded LLM job intelligence, answer drafting, resume wording suggestions, review/promotion persistence, provider cache, and cost controls.
+
+Not implemented:
+
+- Contact discovery or outreach.
+- Automatic outreach sending.
+- Autonomous final application submission.
+- CAPTCHA, MFA, login, or anti-bot bypass.
+- Generic arbitrary-site autofill outside supported ATS adapters.
+
+## Safety Boundary
+
+The agent may prepare an application, fill verified safe fields, attach the selected one-page resume, and pause for review. Final submission is explicit human action only.
+
+Required approvals:
+
+- Application submission: the browser stops before final submit, and the ledger is updated only after `jobsearch apply queue-record <application_id> submitted`.
+- LLM answer drafts: drafts are never promoted into verified candidate facts and are not auto-approved.
+- LLM resume wording: suggestions require explicit promotion and never mutate the MasterResume.
+- Outreach: no contact discovery or sending exists yet.
+
+Never inferred or invented:
+
+- Experience, years of experience, skills, metrics, dates, education, work authorization, sponsorship, salary, notice period, relocation, legal answers, or demographic/self-ID answers.
+
+## Daily Commands
 
 ```bash
-.venv/bin/jobsearch init          # create db, run migrations
-.venv/bin/jobsearch doctor        # validate config, report health
-
-# build the company list (probes public ATS boards; nothing is guessed)
-.venv/bin/jobsearch companies discover --names-file config/seed_names.txt
-.venv/bin/jobsearch companies review
-.venv/bin/jobsearch companies sync
-
-# the daily loop
-.venv/bin/jobsearch pipeline run
+.venv/bin/jobsearch init
+.venv/bin/jobsearch doctor
+.venv/bin/jobsearch pipeline --max-age-hours 72
 .venv/bin/jobsearch digest --open
+.venv/bin/jobsearch apply queue
+.venv/bin/jobsearch apply run-queue
+.venv/bin/jobsearch apply queue-record <application_id> submitted
 ```
 
-Daily cron:
+Useful inspection commands:
 
-```cron
-30 8 * * * cd ~/ai-job-agent && .venv/bin/jobsearch pipeline run && .venv/bin/jobsearch digest
-```
-
-## The daily loop
-
-```
-jobsearch pipeline run              # fetch, dedupe, filter, rank
-jobsearch digest --open             # read the digest
-jobsearch jobs show <id>            # full JD + score breakdown
-jobsearch apply plan <id>           # create an attended application plan
-jobsearch apply record <id>         # record a completed application
-jobsearch status <id> recruiter_reply
-jobsearch stats                     # funnel + response rate
+```bash
+.venv/bin/jobsearch jobs show <job_id>
+.venv/bin/jobsearch jobs analyze <job_id>
+.venv/bin/jobsearch candidate validate
+.venv/bin/jobsearch resume master show
+.venv/bin/jobsearch resume build <job_id>
+.venv/bin/jobsearch apply plan <job_id>
+.venv/bin/jobsearch intelligence analyze <job_id>
+.venv/bin/jobsearch intelligence draft-answers <application_id>
 ```
 
 ## Architecture
 
-```
-cli/  render/     thin adapters — parse args, call a service, format output
-   ↓
-services/         use cases. A web dashboard would call exactly these.
-   ↓
-domain/           pure logic: no I/O, no db, no network, no subprocess
-persistence/      all SQL lives here
-sources/          one adapter per job source
-llm/              optional, disabled by default
+```text
+cli/render      thin adapters: parse args and display service output
+services        use cases and orchestration
+persistence     SQLite repositories and migrations
+domain          pure deterministic rules and data models
+sources         ATS/public job-source adapters
+llm             optional provider abstraction, cache, cost controls
 ```
 
-Boundaries are enforced by `lint-imports` (4 contracts) and by
-`tests/unit/test_architecture.py`. `domain/` importing `httpx` or `sqlite3`
-fails the build.
+Import boundaries are enforced by `lint-imports` and unit tests. Deterministic discovery, filtering, ranking, digest generation, application planning, and queue admission must remain usable without the LLM layer.
 
-## Configuration
+## Candidate Policy
 
-| File | Purpose |
+Candidate stage: early-career BCA graduate with approximately 10 months of internship experience. Raptor Supplies ended in September 2026 and must not be described as current.
+
+Experience gate:
+
+| Job wording | Verdict |
 |---|---|
-| `config/profile.yaml` | Preferences and skills. **No numeric experience value**, no employment claims. |
-| `config/filters.yaml` | Hard filters. Every rule has a stable id. |
-| `config/ranking.yaml` | Scoring weights. Re-ranking is free. |
-| `config/companies.yaml` | Verified target companies. |
-| `config/settings.yaml` | Paths, HTTP politeness, LLM provider. |
-| `config/seed_names.txt` | Company **names** for discovery. Never slugs. |
+| Fresher, graduate, entry-level | keep and prefer |
+| 0-1, 0-2, 1 year, 1+, 1-2 years required | keep and prefer |
+| No explicit experience requirement | keep as unknown |
+| 2+ years preferred only | keep as stretch |
+| Required minimum above one year | exclude |
+| Senior/Staff/Principal/Lead/Manager/Director | exclude |
 
-### Experience policy
+Target role families include Software Engineer/SDE I, Backend, Frontend, Full Stack, AI/LLM Software Engineer, Integration Engineer, Solutioning Engineer, Automation Engineer, Forward Deployed Engineer, and carefully gated Founding Engineer roles.
 
-Nothing asserts a number of years for the candidate. `profile.yaml` records
-`experience_stage: early_career` only. Exact employment dates and evidence
-belong in the verified Truth Store (Phase 1).
+Location preference: Bengaluru, Hyderabad, Gurgaon/Noida/Delhi NCR, Pune, Remote India, other strong India roles, and international remote only when India eligibility is explicit.
 
-Job-side experience requirements are **graded, not binary**:
+## LLM Providers
 
-| Job says | Verdict | Effect |
-|---|---|---|
-| 0–2 years required | `strong` | kept, **+4** ranking bonus |
-| ≤3 years preferred | `ok` | kept, no change |
-| nothing stated | `unknown` | **kept**, no change |
-| 3 years required | `penalty` | kept, **−8** |
-| 4+ years preferred | `soft_high` | kept, **−15** |
-| 4+ years required | `hard_high` | **excluded** |
-| Senior/Staff/Principal/Lead/Manager title | — | **excluded** |
+LLM usage is optional and controlled by `config/settings.yaml`.
 
-Filters are tuned against **false negatives**: wherever a signal is missing,
-the job is kept. Missing a good role costs more than reading a bad card.
+Supported providers:
 
-## Job sources
+- `claude_cli`: local Claude CLI runtime, if installed.
+- `anthropic`: Anthropic API using `ANTHROPIC_API_KEY` from the environment.
+- `openai`: OpenAI API using `OPENAI_API_KEY` from the environment.
 
-| Source | Auth | Notes |
-|---|---|---|
-| Greenhouse | none | public board API, per company |
-| Lever | none | public postings API |
-| Ashby | none | public posting API |
-| Manual | — | `jobsearch jobs add <url>` |
-| Adzuna | free key | **optional**; skipped unless `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` are set |
+API keys are read from environment variables only. They must not be stored in YAML, SQLite, logs, prompts, artifacts, or CLI output.
 
-**Coverage caveat:** these three ATSs skew toward startups, product companies
-and remote-friendly global employers. Many Indian mid-size and services
-companies use Naukri, Darwinbox, Keka or Workday and **will not appear**.
-Closing that gap is Phase 1 (job-alert emails via Gmail).
+Configured cost controls include daily/monthly INR caps, per-call caps, token/input limits, prompt versions, and deterministic fingerprint-based caching. LLM failures, disabled providers, or exhausted budgets must not break deterministic workflow.
 
-### Company discovery never guesses
+## Database
 
-An ATS token only reaches `companies.yaml` after: HTTP 200 + parsable payload
-+ at least one live posting + a name-similarity check against the input name.
-Candidates land in `companies.candidates.yaml` and need your keystroke to be
-accepted. Slug-guessing has a low hit rate, which is precisely why every hit
-is verified.
+SQLite WAL is used. Migrations include:
 
-## LLM layer (optional, disabled)
+- Core jobs, sources, filter results, scores, applications, events, outreach placeholders.
+- Candidate Truth Store and answer bank.
+- Resume variants, MasterResume, application plans, autofill runs.
+- LLM artifacts/calls, application answer drafts, review states, resume wording artifacts.
+- Application queue entries and autonomous decision/submission-attempt audit tables (`0012`-`0017`).
 
-Phase 0 uses **no LLM**. `llm.enabled: false` and `jobsearch triage` refuses to
-run. Provider selection is config-driven:
+Running migrations on an existing database skips already-applied versions. Old jobs and ledger entries are not deleted by ranking or digest reruns.
 
-```yaml
-llm:
-  enabled: false
-  provider: claude_cli    # temporary local runtime (needs `claude` on PATH)
-  # provider: anthropic   # long-term (needs ANTHROPIC_API_KEY in the env)
-```
+## Dependencies
 
-Switching providers is a config + env change — no application code changes.
-
-Guarantees enforced by tests:
-- Only `llm/claude_cli.py` may execute a subprocess.
-- Both providers validate through a single `validate_into()` path, so their
-  outputs cannot drift apart.
-- `ANTHROPIC_API_KEY` is read from the environment only. It is never a config
-  field, never logged, and never forwarded to the CLI subprocess.
-- Timeouts, non-zero exits, malformed JSON and a missing binary all map onto
-  the same `LLMError` hierarchy.
-- Discovery, filtering and ranking never import `llm`. If the LLM is
-  unavailable, the pipeline is unaffected.
-
-Estimated cost if enabled (Haiku 4.5, $1/$5 per MTok, ₹88/USD):
-
-| Setting | ₹/month |
-|---|---|
-| off (default) | **₹0** |
-| top 15/day | ≈₹137 |
-| top 25/day | ≈₹228 |
+Core runtime uses Python 3.12, Typer, Pydantic, SQLite, Jinja2, HTTPX, pypdf, reportlab, Playwright, and optional OpenAI/Anthropic provider SDKs. Browser autofill requires local Playwright Chromium installation.
 
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest tests/ -q     # 181 tests, no network
-.venv/bin/lint-imports                   # architecture contracts
+.venv/bin/python -m pytest tests/ -q
+.venv/bin/lint-imports
+git diff --check
 ```
 
-Golden fixtures are recorded API payloads, so an ATS changing its response
-shape fails a test rather than silently producing empty jobs.
-# AI-JOB-AGENT
+Automated tests use fixtures/mocks and must not perform live discovery, paid API calls, browser submission, outreach, or real application submission.

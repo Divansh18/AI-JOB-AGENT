@@ -20,6 +20,8 @@ ATS_UNSUPPORTED = "unsupported_ats"
 AUTOFILL_STATUS_FILLED_FOR_REVIEW = "filled_for_review"
 AUTOFILL_STATUS_HUMAN_INTERVENTION_REQUIRED = "human_intervention_required"
 AUTOFILL_STATUS_UNSUPPORTED_ATS = "unsupported_ats"
+AUTOFILL_STATUS_VERIFICATION_FAILED = "verification_failed"
+AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED = "submission_success_observed"
 AUTOFILL_STATUS_FAILED = "failed"
 
 
@@ -63,6 +65,9 @@ class AutofillResult:
     errors: list[str] = field(default_factory=list)
     status: str = AUTOFILL_STATUS_FAILED
     submitted: bool = False
+    manual_fallback_url: str | None = None
+    submission_observed: bool = False
+    confirmation: str | None = None
 
     def as_dict(self) -> dict:
         fields_filled = self.fields_filled or self.filled_fields
@@ -81,6 +86,9 @@ class AutofillResult:
             "blockers": self.blockers,
             "status": self.status,
             "submitted": False,
+            "manual_fallback_url": self.manual_fallback_url,
+            "submission_observed": self.submission_observed,
+            "confirmation": self.confirmation,
         }
 
 

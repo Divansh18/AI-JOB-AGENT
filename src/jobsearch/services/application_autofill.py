@@ -16,6 +16,7 @@ from .autofill import (
     ATS_UNSUPPORTED,
     AUTOFILL_STATUS_FAILED,
     AUTOFILL_STATUS_UNSUPPORTED_ATS,
+    AUTOFILL_STATUS_VERIFICATION_FAILED,
     AutofillResult,
     detect_ats,
 )
@@ -36,6 +37,8 @@ def run_attended_autofill(
     headless: bool = False,
     wait_for_review: bool = True,
     timeout_ms: int = 30000,
+    resume_after_handoff: bool = True,
+    auto_submit: bool = False,
 ) -> dict[str, Any]:
     plan = application_planner.get_application_plan(conn, application_id)
     if plan.get("blockers"):
@@ -90,6 +93,8 @@ def run_attended_autofill(
         headless=headless,
         wait_for_review=wait_for_review,
         timeout_ms=timeout_ms,
+        resume_after_handoff=resume_after_handoff,
+        auto_submit=False,
     )
     try:
         result = adapter.run(plan, _resolve_resume_path(config.root, plan["resume_path"]))
@@ -138,6 +143,8 @@ def _resolve_resume_path(root: Path, resume_path: str) -> Path:
 
 def _save_result(conn, result: AutofillResult, *, plan: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = result.as_dict()
+    if result.status == AUTOFILL_STATUS_VERIFICATION_FAILED:
+        payload["manual_fallback_url"] = result.url
     if plan is not None:
         payload["selected_resume"] = {
             "source": plan.get("selected_resume_source") or "deterministic",

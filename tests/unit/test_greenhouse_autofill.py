@@ -3,14 +3,15 @@ from pathlib import Path
 import pytest
 
 from jobsearch.services.ashby_autofill import detect_ashby_fields
-from jobsearch.services.autofill import ATS_ASHBY, ATS_GREENHOUSE, ATS_LEVER, ATS_UNSUPPORTED, detect_ats
+from jobsearch.services.ats_autofill import detect_verification_failed
+from jobsearch.services.autofill import ATS_ASHBY, ATS_GREENHOUSE, ATS_LEVER, ATS_UNSUPPORTED, AutofillResult, detect_ats
 from jobsearch.services.greenhouse_autofill import (
     GreenhouseAutofillAdapter,
     SubmissionGuardError,
     detect_greenhouse_fields,
     detect_human_intervention_required,
 )
-from jobsearch.services.lever_autofill import detect_lever_fields
+from jobsearch.services.lever_autofill import detect_lever_fields, detect_lever_submission_success
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -45,9 +46,33 @@ def test_captcha_detection_flags_human_intervention():
     assert detect_human_intervention_required(html) is True
 
 
+def test_lever_verification_failure_is_distinguishable_from_submission_success():
+    error_html = "<div>There was an error verifying your application. Please try again.</div>"
+    success_html = "<main>Thank you for applying. Your application has been submitted.</main>"
+
+    assert detect_verification_failed(error_html) is True
+    assert detect_lever_submission_success(error_html) is False
+    assert detect_verification_failed(success_html) is False
+    assert detect_lever_submission_success(success_html) is True
+
+
 def test_submission_guard_blocks_submit_actions():
     with pytest.raises(SubmissionGuardError):
         GreenhouseAutofillAdapter.assert_not_submission_action("Submit Application")
+
+
+def test_submit_page_is_disabled_even_if_called_directly():
+    result = AutofillResult(
+        application_id=1,
+        ats=ATS_GREENHOUSE,
+        url="https://job-boards.greenhouse.io/acme/jobs/1",
+        status="filled_for_review",
+        resume_attached=True,
+        submitted=False,
+    )
+
+    with pytest.raises(SubmissionGuardError):
+        GreenhouseAutofillAdapter(wait_for_review=False, auto_submit=True).submit_page(None, {}, result)
 
 
 def test_lever_field_detection_maps_common_resume_custom_and_sensitive_fields():
@@ -61,6 +86,23 @@ def test_lever_field_detection_maps_common_resume_custom_and_sensitive_fields():
     assert any(field.key == "sponsorship_required" for field in sensitive)
     assert any(field.key == "why_are_you_interested_in_this_role" for field in fields)
     assert "Submit application" not in {field.label for field in fields}
+
+
+def test_lever_org_named_location_field_maps_to_current_location():
+    html = """
+    <form>
+      <div class="application-question">
+        <span>Current Location</span>
+        <input name="org" id="org">
+      </div>
+    </form>
+    """
+
+    fields = detect_lever_fields(html)
+
+    assert fields[0].name == "org"
+    assert fields[0].key == "current_location"
+    assert fields[0].custom is False
 
 
 def test_ashby_field_detection_maps_common_resume_custom_and_sensitive_fields():

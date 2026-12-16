@@ -30,6 +30,8 @@ from ..persistence.repositories import (
 )
 from ..services import application_planner as application_planner_service
 from ..services import application_autofill as application_autofill_service
+from ..services import application_queue as application_queue_service
+from ..services import autonomous_application as autonomous_application_service
 from ..services import candidate as candidate_service
 from ..services import digest as digest_service
 from ..services import health as health_service
@@ -37,6 +39,7 @@ from ..services import ledger as ledger_service
 from ..services import master_resume as master_resume_service
 from ..services import pipeline as pipeline_service
 from ..services import resume_intelligence as resume_service
+from ..services.autofill import AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED, AUTOFILL_STATUS_VERIFICATION_FAILED
 from ..services import resume_output as resume_output_service
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
@@ -301,8 +304,142 @@ def _render_autofill_result(payload: dict) -> None:
         console.print("\n[bold red]errors[/]")
         for error in payload["errors"]:
             console.print(f"- {error}")
+    if payload.get("status") == AUTOFILL_STATUS_VERIFICATION_FAILED:
+        fallback_url = payload.get("manual_fallback_url") or payload.get("url")
+        console.print("\n[bold red]Lever verification failed. Application was not submitted.[/]")
+        if fallback_url:
+            console.print(f"Manual fallback URL: {fallback_url}")
+            console.print(f"Open in normal browser: jobsearch apply open {payload['application_id']}")
+    elif payload.get("status") == AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED:
+        console.print("\n[yellow]Submission success was observed. Record it with apply queue-record submitted.[/]")
     if payload.get("human_intervention_required"):
         console.print("\n[yellow]human review required before any submission[/]")
+
+
+def _render_application_queue(payload: dict) -> None:
+    rows = payload.get("applications") or []
+    console.print(f"[bold]Queue: {len(rows)} application{'s' if len(rows) != 1 else ''}[/]")
+    if payload.get("queue_min_score") is not None:
+        console.print(f"minimum queue score: {float(payload['queue_min_score']):.1f}")
+    if not rows:
+        return
+    table = Table(show_lines=False)
+    for col in ("#", "app", "job", "company", "role", "resume", "ATS", "status", "score"):
+        table.add_column(col)
+    for index, row in enumerate(rows, 1):
+        table.add_row(
+            str(index),
+            str(row["application_id"]),
+            str(row["job_id"]),
+            str(row["company"])[:24],
+            str(row["role"])[:36],
+            str(row.get("resume_source") or "-"),
+            str(row["ats"]),
+            str(row["status"]),
+            f"{float(row.get('priority_score') or 0):.1f}",
+        )
+    console.print(table)
+    handoffs = [row for row in rows if row.get("handoff_reason")]
+    if handoffs:
+        console.print("\n[bold yellow]handoffs[/]")
+        for row in handoffs:
+            console.print(f"- application {row['application_id']}: {row['handoff_reason']}")
+    skipped = payload.get("skipped") or []
+    if skipped:
+        console.print(f"\n[dim]skipped {len(skipped)} non-actionable candidate(s)[/]")
+        for row in skipped[:8]:
+            console.print(f"- job {row['job_id']} {row['company']} - {row['role']}: {row['reason']}")
+
+
+def _render_queue_run(payload: dict) -> None:
+    processed = payload.get("processed") or []
+    if not processed:
+        console.print("[yellow]no ready queued applications[/]")
+        return
+    for item in processed:
+        application = item.get("application") or {}
+        console.print(
+            f"[bold]application {application.get('application_id')}[/] "
+            f"{application.get('company')} - {application.get('role')}"
+        )
+        console.print(
+            f"queue_status={application.get('status')}  "
+            f"ats={application.get('ats')}  "
+            f"resume={application.get('resume_source')}  "
+            f"submitted=no"
+        )
+        _render_autofill_result(item.get("autofill") or {})
+        if application.get("status") == AUTOFILL_STATUS_VERIFICATION_FAILED:
+            console.print("\n[bold red]Lever verification failed. Application was not submitted.[/]")
+            fallback_url = (item.get("handoff_details") or {}).get("manual_fallback_url") or application.get("application_url")
+            if fallback_url:
+                console.print(f"Complete manually in your normal browser: {fallback_url}")
+                console.print(f"Open in normal browser: jobsearch apply open {application.get('application_id')}")
+        elif item.get("handoff_required"):
+            console.print("\n[bold yellow]manual action needed[/]")
+            console.print(f"- {item.get('handoff_reason') or 'human review required'}")
+        else:
+            console.print("\n[yellow]Final submission remains manual. After submitting, record it with apply queue-record.[/]")
+
+
+def _render_autonomous_apply(payload: dict) -> None:
+    funnel = payload.get("funnel") or {}
+    if funnel:
+        console.print(
+            f"Discovered: {funnel.get('discovered', 0)}  "
+            f"Eligible after hard filters: {funnel.get('eligible_after_hard_filters', 0)}  "
+            f"Ranked: {funnel.get('ranked', 0)}  "
+            f"Queue/actionable candidates: {funnel.get('queue_actionable_candidates', 0)}"
+        )
+    console.print(
+        f"Deep analyzed: {payload.get('deep_analyzed', 0)}  "
+        f"Deep analysis cache reused: {payload.get('deep_analysis_cache_reused', 0)}  "
+        f"New deep analyses: {payload.get('new_deep_analyses', 0)}  "
+        f"Policy apply: {funnel.get('policy_apply', payload.get('apply_slots_used', 0))}  "
+        f"Policy skip: {funnel.get('policy_skip', payload.get('skipped_after_analysis', 0))}  "
+        f"Ready for autofill: {payload.get('ready_for_autofill', 0)}  "
+        f"Ready for submission: {payload.get('ready_for_submission', payload.get('ready_for_review', 0))}  "
+        f"Human handoff: {payload.get('human_handoff', 0)}  "
+        f"Submitted: {payload.get('applied', 0)}  "
+        f"Deferred by LLM cap: {payload.get('deferred_by_llm_cap', 0)}  "
+        f"Intelligence failed: {payload.get('intelligence_failed', 0)}  "
+        f"Failed: {payload.get('failed', 0)}"
+    )
+    console.print(
+        f"Daily cap: {payload.get('daily_submitted_before_run', 0)}/"
+        f"{payload.get('daily_application_cap', 0)} before run  "
+        f"auto_submit=disabled  "
+        f"approval_required={'yes' if payload.get('submission_approval_required', True) else 'no'}"
+    )
+    if payload.get("stopped_reason"):
+        console.print(f"[yellow]stopped: {payload['stopped_reason']}[/]")
+    rows = payload.get("applications") or []
+    if not rows:
+        skipped = payload.get("deterministic_skipped") or []
+        if skipped:
+            console.print(f"[dim]deterministic skips: {len(skipped)}[/]")
+        return
+    table = Table(title="autonomous applications", show_lines=False)
+    for col in ("#", "job", "application", "company", "role", "decision", "status", "reason"):
+        table.add_column(col)
+    for index, item in enumerate(rows, 1):
+        decision = item.get("decision") or {}
+        table.add_row(
+            str(index),
+            str(decision.get("job_id") or "-"),
+            str(decision.get("application_id") or "-"),
+            str((decision.get("details") or {}).get("company") or item.get("company") or "-")[:24],
+            str((decision.get("details") or {}).get("role") or item.get("role") or "-")[:34],
+            str(decision.get("decision") or "-"),
+            str(item.get("status") or "-"),
+            str(
+                item.get("state_reason")
+                or item.get("handoff_reason")
+                or "; ".join(str(reason) for reason in (decision.get("reasons") or [])[:2])
+                or "-"
+            )[:80],
+        )
+    console.print(table)
 
 
 def _render_intelligence_report(payload: dict) -> None:
@@ -1542,6 +1679,181 @@ def apply_list(
             (row["updated_at"] or "")[:16],
         )
     console.print(table)
+
+
+@apply_app.command("open")
+def apply_open(application_id: int) -> None:
+    """Open an application's original apply URL in the normal browser."""
+    _, conn = _ctx()
+    application = ApplicationRepo(conn).get(application_id)
+    if application is None:
+        console.print(f"[red]application {application_id} not found[/]")
+        raise typer.Exit(1)
+    job = JobRepo(conn).row(int(application["job_id"]))
+    if job is None or not job["apply_url"]:
+        console.print(f"[red]application {application_id} has no apply URL[/]")
+        raise typer.Exit(1)
+    console.print(job["apply_url"])
+    webbrowser.open(job["apply_url"])
+
+
+@apply_app.command("queue")
+def apply_queue(
+    limit: int = typer.Option(8, "--limit"),
+    min_score: float | None = typer.Option(None, "--min-score"),
+    no_refresh: bool = typer.Option(False, "--no-refresh", help="List the current queue without preparing new items."),
+    status: str | None = typer.Option(None, "--status"),
+    include_final: bool = typer.Option(False, "--include-final"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Prepare and show the actionable application queue."""
+    config, conn = _ctx()
+    if no_refresh:
+        payload = application_queue_service.list_queue(
+            conn,
+            status=status,
+            include_final=include_final,
+            limit=limit,
+        )
+    else:
+        payload = application_queue_service.prepare_queue(
+            conn,
+            config,
+            limit=limit,
+            min_score=min_score,
+        )
+        if status or include_final:
+            payload = application_queue_service.list_queue(
+                conn,
+                status=status,
+                include_final=include_final,
+                limit=limit,
+            )
+    if _emit(payload, json_out):
+        return
+    _render_application_queue(payload)
+
+
+@apply_app.command("run-queue")
+def apply_run_queue(
+    max_applications: int = typer.Option(1, "--max-applications"),
+    headless: bool = typer.Option(False, "--headless", help="Run without a visible browser for diagnostics."),
+    no_wait: bool = typer.Option(False, "--no-wait", help="Close the browser immediately after autofill."),
+    timeout_ms: int = typer.Option(30000, "--timeout-ms"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Process the highest-priority queued application."""
+    config, conn = _ctx()
+    try:
+        payload = application_queue_service.run_queue(
+            conn,
+            config,
+            max_applications=max_applications,
+            headless=headless,
+            wait_for_review=not no_wait,
+            timeout_ms=timeout_ms,
+        )
+    except application_queue_service.ApplicationQueueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    if _emit(payload, json_out):
+        return
+    _render_queue_run(payload)
+
+
+@apply_app.command("continue")
+def apply_continue(
+    application_id: int,
+    headless: bool = typer.Option(False, "--headless", help="Run without a visible browser for diagnostics."),
+    no_wait: bool = typer.Option(False, "--no-wait", help="Close the browser immediately after autofill."),
+    timeout_ms: int = typer.Option(30000, "--timeout-ms"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Resume a queued application after manual intervention."""
+    config, conn = _ctx()
+    try:
+        payload = application_queue_service.continue_application(
+            conn,
+            config,
+            application_id,
+            headless=headless,
+            wait_for_review=not no_wait,
+            timeout_ms=timeout_ms,
+        )
+    except application_queue_service.ApplicationQueueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    if _emit(payload, json_out):
+        return
+    _render_queue_run({"processed": [payload]})
+
+
+@apply_app.command("queue-record")
+def apply_queue_record(
+    application_id: int,
+    final_status: str,
+    note: str | None = typer.Option(None, "--note"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Record a human final outcome: submitted, skipped, blocked, or failed."""
+    _, conn = _ctx()
+    try:
+        payload = application_queue_service.record_queue_result(
+            conn,
+            application_id,
+            final_status,
+            note=note,
+        )
+    except (application_queue_service.ApplicationQueueError, ledger_service.LedgerError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    if _emit(payload, json_out):
+        return
+    console.print(
+        f"[green]recorded[/] application {payload.get('application_id')} -> "
+        f"{payload.get('final_status') or payload.get('status')}"
+    )
+
+
+@apply_app.command("auto")
+def apply_auto(
+    limit: int | None = typer.Option(None, "--limit"),
+    skip_discover: bool = typer.Option(False, "--skip-discover", help="Reuse existing DB without rediscovery."),
+    rerun: bool = typer.Option(False, "--rerun", help="Rerun deterministic filter/rank stages."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Plan decisions without opening ATS forms."),
+    submit: bool = typer.Option(False, "--submit", help="Accepted for compatibility; final submission still requires explicit human approval."),
+    no_submit: bool = typer.Option(False, "--no-submit", help="Override config to disable automatic final submission."),
+    headless: bool = typer.Option(False, "--headless", help="Run browser sessions without a visible window."),
+    timeout_ms: int = typer.Option(30000, "--timeout-ms"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run autonomous application policy over the actionable queue."""
+    from ..llm.application_answers import draft_application_answers
+    from ..llm.application_intelligence import analyze_job_intelligence, cached_job_intelligence_report
+
+    config, conn = _ctx()
+    auto_submit = False if (submit or no_submit) else None
+    try:
+        payload = autonomous_application_service.run_autonomous_apply(
+            conn,
+            config,
+            skip_discover=skip_discover,
+            rerun=rerun,
+            limit=limit,
+            dry_run=dry_run,
+            auto_submit_enabled=auto_submit,
+            headless=headless,
+            timeout_ms=timeout_ms,
+            analyze_job=analyze_job_intelligence,
+            cached_job_analysis=cached_job_intelligence_report,
+            draft_answers=draft_application_answers,
+        )
+    except autonomous_application_service.AutonomousApplicationError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    if _emit(payload, json_out):
+        return
+    _render_autonomous_apply(payload)
 
 
 @apply_app.command("autofill")

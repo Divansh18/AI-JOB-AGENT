@@ -33,16 +33,75 @@ def test_rule_fires(filters, rule, job_kwargs):
 
 
 def test_yoe_hard_high_excludes_but_penalty_does_not(filters):
-    """The graded policy: only 4+ required is excluded."""
+    """Required minimums above one year are excluded for this profile."""
     excluded = make_job(description_text=LONG + " Requires 6+ years of experience.")
     assert not evaluate(excluded, filters).passed
     assert "yoe_hard_high" in evaluate(excluded, filters).rules_failed
 
-    for text in [" Minimum 3 years of experience required.",
+    for text in [" 2 years of experience preferred, but not required.",
                  " 5+ years of experience is a plus.",
                  " 0-2 years of experience."]:
         job = make_job(description_text=LONG + text)
         assert evaluate(job, filters).passed, f"{text!r} should be kept"
+
+
+@pytest.mark.parametrize("text", [
+    "Fresher backend engineer role.",
+    "Graduate Software Engineer role.",
+    "Entry-level software engineer role.",
+    "0-1 years of software engineering experience.",
+    "0-2 years of software engineering experience.",
+    "1 year of software engineering experience required.",
+    "1+ years of software engineering experience required.",
+    "1-2 years of software engineering experience required.",
+    "Build software with Python and FastAPI.",
+])
+def test_early_career_experience_wordings_are_kept(filters, text):
+    result = evaluate(make_job(description_text=LONG + text), filters)
+    assert result.passed
+    assert "yoe_hard_high" not in result.rules_failed
+
+
+@pytest.mark.parametrize("text", [
+    "Minimum 2 years of software engineering experience required.",
+    "2+ years of software engineering experience required.",
+    "2-3 years of software engineering experience required.",
+    "2-4 years of software engineering experience required.",
+    "2-5 years of software engineering experience required.",
+    "3+ years of software engineering experience required.",
+    "You must have at least three years of Python experience.",
+])
+def test_required_minimum_above_one_year_is_rejected(filters, text):
+    result = evaluate(make_job(description_text=LONG + text), filters)
+    assert not result.passed
+    assert "yoe_hard_high" in result.rules_failed
+
+
+@pytest.mark.parametrize("title", [
+    "Integration Engineer",
+    "Automation Engineer",
+    "Founding Engineer",
+])
+def test_required_experience_gate_applies_to_adjacent_target_profiles(filters, title):
+    result = evaluate(
+        make_job(
+            title=title,
+            description_text=LONG + "Minimum 2 years of software engineering experience required.",
+        ),
+        filters,
+    )
+    assert not result.passed
+    assert "yoe_hard_high" in result.rules_failed
+
+
+def test_preferred_two_years_is_kept_as_stretch(filters):
+    result = evaluate(
+        make_job(description_text=LONG + "Two years of software engineering experience preferred."),
+        filters,
+    )
+    assert result.passed
+    assert result.signals["yoe"]["verdict"] == "penalty"
+    assert "preferred experience stretch - kept" in result.notes
 
 
 def test_internship_is_kept_not_excluded(filters):
@@ -264,5 +323,6 @@ def test_every_failed_rule_has_a_description(filters):
 def test_signals_are_recorded_for_explainability(filters):
     result = evaluate(make_job(description_text=LONG + " 3+ years required."), filters)
     assert result.signals["title_tier"] == "core_swe"
-    assert result.signals["yoe"]["verdict"] == "penalty"
+    assert result.signals["yoe"]["verdict"] == "hard_high"
+    assert "yoe_hard_high" in result.rules_failed
     assert "employment_type" in result.signals

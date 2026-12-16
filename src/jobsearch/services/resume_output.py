@@ -801,6 +801,11 @@ def _stored_output_is_available(row, root: Path) -> bool:
 
 def _resolve_stored_path(root: Path, stored_path: str) -> tuple[Path, str]:
     absolute_path, normalized_path = _resolve_path_no_check(root, stored_path)
+    absolute_path = _case_insensitive_file_fallback(absolute_path)
+    try:
+        normalized_path = absolute_path.relative_to(root).as_posix()
+    except ValueError:
+        normalized_path = str(absolute_path)
     if not absolute_path.exists():
         raise ResumeOutputError(f"resume PDF is missing: {stored_path}")
     return absolute_path, normalized_path
@@ -815,6 +820,17 @@ def _resolve_path_no_check(root: Path, stored_path: str) -> tuple[Path, str]:
     except ValueError:
         normalized = str(absolute_path)
     return absolute_path, normalized
+
+
+def _case_insensitive_file_fallback(path: Path) -> Path:
+    parent = path.parent
+    if not parent.exists() or not parent.is_dir():
+        return path
+    target = path.name.casefold()
+    for child in parent.iterdir():
+        if child.name.casefold() == target and child.is_file():
+            return child.resolve()
+    return path
 
 
 def _cleanup_attempts(paths) -> None:

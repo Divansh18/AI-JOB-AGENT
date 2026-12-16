@@ -136,8 +136,8 @@ def test_triage_is_the_only_service_touching_llm():
 
 # --- safety ----------------------------------------------------------------
 
-def test_no_hardcoded_years_of_experience_for_the_candidate():
-    """Phase 0 must not assert a numeric experience figure anywhere."""
+def test_no_structured_years_of_experience_for_the_candidate_profile():
+    """Profile matching text may mention stage, but exact facts live in the Truth Store."""
     profile = Path(__file__).resolve().parents[2] / "config" / "profile.yaml"
     text = profile.read_text(encoding="utf-8")
     assert "years_experience" not in text

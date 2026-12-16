@@ -15,7 +15,7 @@ from jobsearch.domain.resume_intelligence import (
     TailoringRecommendation,
     validate_tailored_resume,
 )
-from jobsearch.services.resume_output import OutputLine, ResumeOutputState, _trim_output_state
+from jobsearch.services.resume_output import OutputLine, ResumeOutputState, _resolve_stored_path, _trim_output_state
 
 
 def _source_model() -> ResumeSourceModel:
@@ -80,6 +80,17 @@ def _source_model() -> ResumeSourceModel:
         ],
         links=[],
     )
+
+
+def test_resolve_stored_path_handles_master_resume_filename_case_mismatch(tmp_path):
+    actual = tmp_path / "assets" / "resume" / "Divansh_SE.pdf"
+    actual.parent.mkdir(parents=True, exist_ok=True)
+    actual.write_bytes(b"%PDF-1.4\n%stub\n")
+
+    resolved, normalized = _resolve_stored_path(tmp_path, "assets/resume/divansh_se.pdf")
+
+    assert resolved == actual.resolve()
+    assert normalized == "assets/resume/Divansh_SE.pdf"
 
 
 def test_validate_tailored_resume_accepts_rendered_one_page_variant():

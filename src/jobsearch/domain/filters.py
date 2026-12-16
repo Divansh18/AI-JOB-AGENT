@@ -31,7 +31,7 @@ RULE_DESCRIPTIONS = {
     "title_role": "Title is a role type we never target (QA, DevOps, sales, ...)",
     "title_seniority": "Title indicates senior/staff/principal/lead/manager level",
     "title_tier": "Title tier is not in the configured include list",
-    "yoe_hard_high": "Description explicitly requires 4+ years of experience",
+    "yoe_hard_high": "Description explicitly requires more experience than the candidate profile supports",
     "employment_type": "Employment type is excluded (contract/freelance/part-time)",
     "remote_scope": "Remote role is restricted to a region I cannot apply from",
     "work_auth": "Description states a work-authorization requirement I do not meet",
@@ -321,6 +321,8 @@ def evaluate(
         failed.append("yoe_hard_high")
     if ya.verdict == YoeVerdict.UNKNOWN and filters.experience.unknown_policy == "pass":
         notes.append("no experience requirement stated - kept")
+    elif ya.verdict == YoeVerdict.PENALTY:
+        notes.append("preferred experience stretch - kept")
 
     # --- employment type ---
     if job.employment_type in filters.employment.exclude:

@@ -272,6 +272,7 @@ def _resolve_user_path(root: Path, file_path: str) -> tuple[Path, str]:
     raw_path = Path(file_path).expanduser()
     absolute_path = raw_path if raw_path.is_absolute() else (root / raw_path)
     absolute_path = absolute_path.resolve()
+    absolute_path = _case_insensitive_file_fallback(absolute_path)
     if not absolute_path.exists() or not absolute_path.is_file():
         raise MasterResumeError(f"master resume not found: {file_path}")
     try:
@@ -285,6 +286,7 @@ def _resolve_registered_path(root: Path, file_path: str) -> tuple[Path, str]:
     path = Path(file_path).expanduser()
     absolute_path = path if path.is_absolute() else (root / path)
     absolute_path = absolute_path.resolve()
+    absolute_path = _case_insensitive_file_fallback(absolute_path)
     if not absolute_path.exists() or not absolute_path.is_file():
         raise MasterResumeError(f"registered master resume file is missing: {file_path}")
     try:
@@ -292,6 +294,17 @@ def _resolve_registered_path(root: Path, file_path: str) -> tuple[Path, str]:
     except ValueError:
         stored_path = str(absolute_path)
     return absolute_path, stored_path
+
+
+def _case_insensitive_file_fallback(path: Path) -> Path:
+    parent = path.parent
+    if not parent.exists() or not parent.is_dir():
+        return path
+    target = path.name.casefold()
+    for child in parent.iterdir():
+        if child.name.casefold() == target and child.is_file():
+            return child.resolve()
+    return path
 
 
 def _file_hash(path: Path) -> str:

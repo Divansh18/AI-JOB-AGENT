@@ -15,11 +15,11 @@ titles:
 
 experience:
   # Graded, not binary. See domain/extract.py:
-  #   0-2 required  -> strong     (ranking bonus)
-  #   3   required  -> penalty    (kept, ranking penalty)
-  #   <=3 preferred -> ok         (kept, no penalty)
+  #   fresher/graduate/0-1/0-2/1+/1-2 required -> strong
+  #   required minimum >1 year                    -> hard_high
+  #   2-3 preferred-only                          -> penalty
   #   4+  preferred -> soft_high  (kept, large ranking penalty)
-  #   4+  required  -> hard_high  (excluded here)
+  #   hard_high      -> excluded here
   exclude_verdicts: [hard_high]
   unknown_policy: pass
 

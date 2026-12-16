@@ -46,3 +46,28 @@ digest:
   aging_min_score: 70
   aging_days: 10
   followup_days: 7
+
+application_queue:
+  min_score: 60.0
+  allow_adjacent_engineering_roles: true
+
+autonomous_apply:
+  daily_application_cap: 3
+  max_deep_analysis_per_day: 6
+  min_deterministic_score: 60.0
+  min_llm_fit_score: 70.0
+  allowed_llm_fit_verdicts: [strong_match, worth_applying]
+  allowed_employment_types: [full_time, permanent, unknown]
+  excluded_employment_types: [contract, freelance, temporary, part_time, internship]
+  allowed_ats: [greenhouse, lever, ashby]
+  freshness_window_days: 45
+  per_company_daily_cap: 1
+  # Stabilization checkpoint: the agent may prepare/autofill applications,
+  # but final submission and LLM answer approval require explicit human action.
+  require_submission_approval: true
+  auto_submit_enabled: false
+  auto_approve_answer_drafts: false
+  draft_answers: true
+  use_llm_job_intelligence: true
+  use_llm_resume_wording: false
+  headless: false

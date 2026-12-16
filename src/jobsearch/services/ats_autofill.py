@@ -14,6 +14,8 @@ from .autofill import (
     AUTOFILL_STATUS_FAILED,
     AUTOFILL_STATUS_FILLED_FOR_REVIEW,
     AUTOFILL_STATUS_HUMAN_INTERVENTION_REQUIRED,
+    AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED,
+    AUTOFILL_STATUS_VERIFICATION_FAILED,
     AutofillResult,
     DetectedApplicationField,
 )
@@ -41,9 +43,34 @@ _CAPTCHA_PATTERNS = (
     "captcha",
     "bot check",
     "verify you are human",
+    "multi-factor",
+    "multifactor",
+    "mfa",
+    "one-time code",
+    "verification code",
+    "sign in to continue",
+    "log in to continue",
+)
+_VERIFICATION_FAILURE_PATTERNS = (
+    "there was an error verifying your application. please try again",
+    "error verifying your application",
+    "unable to verify your application",
+    "could not verify your application",
+    "application verification failed",
+    "verification failed",
+)
+VERIFICATION_FAILED_MESSAGE = "Lever verification failed. Application was not submitted."
+_SUBMISSION_SUCCESS_PATTERNS = (
+    "application submitted",
+    "your application has been submitted",
+    "thank you for applying",
+    "thanks for applying",
+    "we have received your application",
+    "application received",
 )
 
 _SUBMIT_TEXT_RE = re.compile(r"\b(submit application|submit|apply|send application)\b", re.I)
+_FINAL_SUBMIT_TEXT_RE = re.compile(r"\b(submit application|submit|send application)\b", re.I)
 _NON_PERSON_NAME_RE = re.compile(r"\b(company|employer|institution|school|university|referrer)\s+name\b")
 
 
@@ -66,11 +93,18 @@ class BrowserAutofillAdapter:
         wait_for_review: bool = True,
         timeout_ms: int = 30000,
         slow_mo_ms: int = 50,
+        resume_after_handoff: bool = True,
+        max_handoff_rescans: int = 3,
+        auto_submit: bool = False,
     ):
         self.headless = headless
         self.wait_for_review = wait_for_review
         self.timeout_ms = timeout_ms
         self.slow_mo_ms = slow_mo_ms
+        self.resume_after_handoff = resume_after_handoff
+        self.max_handoff_rescans = max_handoff_rescans
+        self.auto_submit_requested = bool(auto_submit)
+        self.auto_submit = False
 
     def run(self, plan: dict[str, Any], resume_path: Path) -> AutofillResult:
         try:
@@ -92,6 +126,7 @@ class BrowserAutofillAdapter:
             try:
                 result = self.fill_page(page, plan, resume_path, open_url=True)
                 if self.wait_for_review:
+                    result = self._handoff_loop(page, plan, resume_path, result)
                     input("Autofill stopped before submission. Review the browser, then press Enter to close it.")
                 return result
             finally:
@@ -204,17 +239,55 @@ class BrowserAutofillAdapter:
             submitted=False,
         )
 
+    def _handoff_loop(self, page, plan: dict[str, Any], resume_path: Path, result: AutofillResult) -> AutofillResult:
+        if not self.resume_after_handoff:
+            return result
+        current = result
+        attempts = 0
+        while current.human_intervention_required and attempts < self.max_handoff_rescans:
+            self._print_handoff_summary(current)
+            response = input(
+                "Complete the manual action in the browser, then press Enter to rescan. "
+                "Type 'stop' to keep the current state: "
+            )
+            if response.strip().lower() in {"q", "quit", "stop"}:
+                break
+            attempts += 1
+            rescanned = self.fill_page(page, plan, resume_path, open_url=False)
+            current = _merge_rescan_result(current, rescanned)
+        return current
+
+    @staticmethod
+    def _print_handoff_summary(result: AutofillResult) -> None:
+        reasons: list[str] = []
+        if result.errors:
+            reasons.extend(result.errors)
+        if result.blockers:
+            reasons.extend(result.blockers)
+        if result.sensitive_fields:
+            reasons.append(f"{len(result.sensitive_fields)} sensitive/legal field(s) need review")
+        if result.unresolved_fields:
+            reasons.append(f"{len(result.unresolved_fields)} unresolved field(s) need manual input")
+        if not reasons:
+            reasons.append("human review required")
+        print("Manual action required before continuing:")
+        for reason in reasons[:8]:
+            print(f"- {reason}")
+
     def fill_field(self, page, field: DetectedApplicationField, value: str) -> None:
         self.assert_not_submission_action(field.label or field.name)
         locator = page.locator(field.selector)
         if field.field_type == "select":
             try:
                 locator.select_option(label=value)
+                self.verify_field_value(locator, value, field)
                 return
             except Exception:
                 locator.select_option(value=value)
+                self.verify_field_value(locator, value, field)
                 return
         locator.fill(value)
+        self.verify_field_value(locator, value, field)
 
     def attach_resume(self, page, field: DetectedApplicationField, resume_path: Path) -> None:
         if not resume_path.exists():
@@ -223,10 +296,84 @@ class BrowserAutofillAdapter:
             raise AutofillRuntimeError("resume field has no selector")
         page.locator(field.selector).set_input_files(str(resume_path))
 
+    def submit_page(self, page, plan: dict[str, Any], result: AutofillResult) -> AutofillResult:
+        raise SubmissionGuardError("automatic submission is disabled; explicit human approval is required")
+
+    def detect_submission_success(self, html: str) -> bool:
+        text = clean_text(re.sub(r"<[^>]+>", " ", html or "")).lower()
+        return any(phrase in text for phrase in _SUBMISSION_SUCCESS_PATTERNS)
+
+    def _submit_button(self, page):
+        locators: list[Any] = []
+        for role in ("button", "link"):
+            try:
+                locators.append(page.get_by_role(role, name=_FINAL_SUBMIT_TEXT_RE))
+            except Exception:
+                pass
+        for selector in ('button[type="submit"]', 'input[type="submit"]', "button"):
+            try:
+                locators.append(page.locator(selector).filter(has_text=_FINAL_SUBMIT_TEXT_RE))
+            except Exception:
+                try:
+                    locators.append(page.locator(selector))
+                except Exception:
+                    pass
+        for locator in locators:
+            try:
+                if locator.count() <= 0:
+                    continue
+                return locator.first
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
+    def _safe_to_submit(result: AutofillResult) -> bool:
+        payload = result.as_dict()
+        return bool(
+            result.status == AUTOFILL_STATUS_FILLED_FOR_REVIEW
+            and result.resume_attached
+            and not result.human_intervention_required
+            and not payload.get("unresolved_fields")
+            and not payload.get("sensitive_fields")
+            and not payload.get("errors")
+            and not payload.get("blockers")
+        )
+
+    @staticmethod
+    def _submission_blocked(result: AutofillResult, reason: str) -> AutofillResult:
+        return AutofillResult(
+            application_id=result.application_id,
+            ats=result.ats,
+            url=result.url,
+            fields_detected=result.fields_detected,
+            fields_filled=result.as_dict().get("fields_filled", []),
+            filled_fields=result.as_dict().get("fields_filled", []),
+            unresolved_fields=result.unresolved_fields,
+            sensitive_fields=result.sensitive_fields,
+            blockers=_dedupe_strings([*result.blockers, reason]),
+            resume_attached=result.resume_attached,
+            human_intervention_required=True,
+            errors=result.errors,
+            status=AUTOFILL_STATUS_HUMAN_INTERVENTION_REQUIRED,
+            submitted=False,
+        )
+
     @staticmethod
     def assert_not_submission_action(label: str) -> None:
         if _SUBMIT_TEXT_RE.search(label or ""):
             raise SubmissionGuardError("autofill adapter is not allowed to invoke submission actions")
+
+    @staticmethod
+    def verify_field_value(locator, expected: str, field: DetectedApplicationField) -> None:
+        try:
+            actual = locator.input_value()
+        except Exception:
+            return
+        if actual != expected:
+            raise AutofillRuntimeError(
+                f"filled value mismatch for {field.key or field.name}: expected {expected!r}, got {actual!r}"
+            )
 
 
 def detect_application_fields(html: str) -> list[DetectedApplicationField]:
@@ -267,6 +414,119 @@ def detect_application_fields(html: str) -> list[DetectedApplicationField]:
 def detect_human_intervention_required(html: str) -> bool:
     lowered = (html or "").lower()
     return any(pattern in lowered for pattern in _CAPTCHA_PATTERNS)
+
+
+def detect_verification_failed(html: str) -> bool:
+    lowered = clean_text((html or "").lower())
+    return any(pattern in lowered for pattern in _VERIFICATION_FAILURE_PATTERNS)
+
+
+def verification_failed_result(
+    plan: dict[str, Any],
+    *,
+    ats: str,
+    fields: list[DetectedApplicationField] | None = None,
+) -> AutofillResult:
+    application_id = plan.get("application_id")
+    return AutofillResult(
+        application_id=int(application_id) if application_id is not None else None,
+        ats=ats,
+        url=str(plan.get("application_url") or ""),
+        fields_detected=[field.as_dict() for field in fields or []],
+        fields_filled=[],
+        filled_fields=[],
+        unresolved_fields=[],
+        sensitive_fields=[],
+        blockers=["verification_failed"],
+        resume_attached=False,
+        human_intervention_required=True,
+        errors=[VERIFICATION_FAILED_MESSAGE],
+        status=AUTOFILL_STATUS_VERIFICATION_FAILED,
+        submitted=False,
+        manual_fallback_url=str(plan.get("application_url") or ""),
+    )
+
+
+def submission_success_observed_result(
+    plan: dict[str, Any],
+    *,
+    ats: str,
+) -> AutofillResult:
+    application_id = plan.get("application_id")
+    return AutofillResult(
+        application_id=int(application_id) if application_id is not None else None,
+        ats=ats,
+        url=str(plan.get("application_url") or ""),
+        fields_detected=[],
+        fields_filled=[],
+        filled_fields=[],
+        unresolved_fields=[],
+        sensitive_fields=[],
+        blockers=["submission_success_observed"],
+        resume_attached=False,
+        human_intervention_required=True,
+        errors=[],
+        status=AUTOFILL_STATUS_SUBMISSION_SUCCESS_OBSERVED,
+        submitted=False,
+        submission_observed=True,
+        confirmation="ATS submission success observed",
+    )
+
+
+def _merge_submit_result(previous: AutofillResult, current: AutofillResult) -> AutofillResult:
+    filled = _dedupe_strings([*previous.as_dict().get("fields_filled", []), *current.as_dict().get("fields_filled", [])])
+    return AutofillResult(
+        application_id=current.application_id or previous.application_id,
+        ats=current.ats or previous.ats,
+        url=current.url or previous.url,
+        fields_detected=current.fields_detected or previous.fields_detected,
+        fields_filled=filled,
+        filled_fields=filled,
+        unresolved_fields=current.unresolved_fields,
+        sensitive_fields=current.sensitive_fields,
+        blockers=current.blockers,
+        resume_attached=previous.resume_attached or current.resume_attached,
+        human_intervention_required=current.human_intervention_required,
+        errors=current.errors,
+        status=current.status,
+        submitted=False,
+        manual_fallback_url=current.manual_fallback_url or previous.manual_fallback_url,
+        submission_observed=current.submission_observed,
+        confirmation=current.confirmation,
+    )
+
+
+def _merge_rescan_result(previous: AutofillResult, current: AutofillResult) -> AutofillResult:
+    filled = _dedupe_strings([*previous.as_dict().get("fields_filled", []), *current.as_dict().get("fields_filled", [])])
+    return AutofillResult(
+        application_id=current.application_id or previous.application_id,
+        ats=current.ats or previous.ats,
+        url=current.url or previous.url,
+        fields_detected=current.fields_detected,
+        fields_filled=filled,
+        filled_fields=filled,
+        unresolved_fields=current.unresolved_fields,
+        sensitive_fields=current.sensitive_fields,
+        blockers=current.blockers,
+        resume_attached=previous.resume_attached or current.resume_attached,
+        human_intervention_required=current.human_intervention_required,
+        errors=current.errors,
+        status=current.status,
+        submitted=False,
+        manual_fallback_url=current.manual_fallback_url or previous.manual_fallback_url,
+    )
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        item = str(value or "")
+        if not item or item in seen:
+            continue
+        out.append(item)
+        seen.add(item)
+    return out
 
 
 def labels_by_target(tree: HTMLParser) -> dict[str, str]:

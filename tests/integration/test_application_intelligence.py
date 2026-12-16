@@ -18,7 +18,7 @@ from jobsearch.domain.normalize import normalize_title
 from jobsearch.llm import application_answers as aa
 from jobsearch.llm import application_intelligence as ai
 from jobsearch.llm import resume_wording as rw
-from jobsearch.llm.provider import LLMInvocationError, ProviderResult, Usage, prompt_hash
+from jobsearch.llm.provider import LLMInvocationError, LLMParseError, ProviderResult, Usage, prompt_hash
 from jobsearch.llm.schemas import ResumeWordingArtifactExtraction
 from jobsearch.services import application_intelligence_context as ctx
 from jobsearch.persistence.repositories import (
@@ -522,9 +522,17 @@ class FakeProvider:
     name = "claude_cli"
     model = "claude-haiku-4-5"
 
-    def __init__(self, output: dict | None = None, *, error: Exception | None = None, available: bool = True):
+    def __init__(
+        self,
+        output: dict | None = None,
+        *,
+        error: Exception | None = None,
+        errors: list[Exception] | None = None,
+        available: bool = True,
+    ):
         self.output = output or _valid_output()
         self.error = error
+        self.errors = list(errors or [])
         self.is_available = available
         self.calls = 0
         self.last_system = ""
@@ -537,6 +545,8 @@ class FakeProvider:
         self.calls += 1
         self.last_system = system
         self.last_user = user
+        if self.errors:
+            raise self.errors.pop(0)
         if self.error:
             raise self.error
         return ProviderResult(
@@ -861,6 +871,51 @@ def test_valid_provider_output_is_persisted(conn, tmp_path, monkeypatch):
     assert json.loads(row["input_json"])["allowed_evidence_refs"]
 
 
+def test_jd_intelligence_retries_once_after_parse_failure(conn, tmp_path, monkeypatch):
+    config = _config(tmp_path)
+    _seed_candidate(conn)
+    job_id = _seed_job(conn, config)
+    fake = FakeProvider(errors=[LLMParseError("unbalanced JSON in response")])
+    monkeypatch.setattr(ai, "get_provider", lambda _settings: fake)
+
+    report = ai.analyze_job_intelligence(conn, config, job_id)
+
+    assert report.status == "valid"
+    assert fake.calls == 2
+    assert report.ok
+    assert not report.errors
+    assert LlmCallRepo(conn).count_since(purpose="job_intelligence") == 1
+
+
+def test_jd_intelligence_two_parse_failures_persist_failed_without_cache(conn, tmp_path, monkeypatch):
+    config = _config(tmp_path)
+    _seed_candidate(conn)
+    job_id = _seed_job(conn, config)
+    fake = FakeProvider(
+        errors=[
+            LLMParseError("unbalanced JSON in response"),
+            LLMParseError("unbalanced JSON in response"),
+        ]
+    )
+    monkeypatch.setattr(ai, "get_provider", lambda _settings: fake)
+
+    report = ai.analyze_job_intelligence(conn, config, job_id)
+
+    assert report.status == "failed"
+    assert fake.calls == 2
+    assert len(report.errors) == 2
+    assert all("LLMParseError attempt" in error for error in report.errors)
+    assert LlmCallRepo(conn).count_since(purpose="job_intelligence") == 0
+    assert LlmArtifactRepo(conn).find_valid(
+        job_id=job_id,
+        purpose="job_intelligence",
+        prompt_version=report.prompt_version,
+        provider=report.provider,
+        model=report.model,
+        context_fingerprint=report.context_fingerprint,
+    ) is None
+
+
 def test_invalid_evidence_refs_are_rejected_and_persisted(conn, tmp_path, monkeypatch):
     config = _config(tmp_path)
     _seed_candidate(conn)
@@ -891,6 +946,84 @@ def test_cached_valid_artifact_does_not_call_provider_again(conn, tmp_path, monk
     assert second.from_cache is True
     assert fake.calls == 1
     assert calls == 1
+
+
+def test_cached_job_intelligence_report_returns_only_valid_matching_artifact(conn, tmp_path):
+    config = _config(tmp_path)
+    _seed_candidate(conn)
+    job_id = _seed_job(conn, config)
+    context = build_application_intelligence_context(conn, config, job_id)
+    fingerprint = ctx.context_fingerprint(context, model=config.settings.llm.model)
+    artifact_id = LlmArtifactRepo(conn).save(
+        job_id=job_id,
+        purpose="job_intelligence",
+        prompt_version=config.settings.llm.prompt_version,
+        provider=config.settings.llm.provider,
+        model=config.settings.llm.model,
+        context_fingerprint=fingerprint,
+        prompt_hash="valid-cache",
+        source_truth_hash=context.source_truth_hash,
+        status="valid",
+        input_json=context.as_dict(),
+        output_json=_valid_output(),
+        validation_errors=[],
+        evidence_refs=["fact:4"],
+        from_cache=False,
+        cost_inr=0.01,
+    )
+
+    report = ai.cached_job_intelligence_report(conn, config, job_id)
+
+    assert report is not None
+    assert report.artifact_id == artifact_id
+    assert report.ok
+    assert report.from_cache is True
+
+
+def test_cached_job_intelligence_report_ignores_invalid_failed_and_stale_artifacts(conn, tmp_path):
+    config = _config(tmp_path)
+    _seed_candidate(conn)
+    job_id = _seed_job(conn, config)
+    context = build_application_intelligence_context(conn, config, job_id)
+    fingerprint = ctx.context_fingerprint(context, model=config.settings.llm.model)
+    repo = LlmArtifactRepo(conn)
+    for status in ("invalid", "failed"):
+        repo.save(
+            job_id=job_id,
+            purpose="job_intelligence",
+            prompt_version=config.settings.llm.prompt_version,
+            provider=config.settings.llm.provider,
+            model=config.settings.llm.model,
+            context_fingerprint=f"{fingerprint}-{status}",
+            prompt_hash=f"{status}-cache",
+            source_truth_hash=context.source_truth_hash,
+            status=status,
+            input_json=context.as_dict(),
+            output_json=_valid_output(),
+            validation_errors=[],
+            evidence_refs=["fact:4"],
+            from_cache=False,
+            cost_inr=0.01,
+        )
+    repo.save(
+        job_id=job_id,
+        purpose="job_intelligence",
+        prompt_version=config.settings.llm.prompt_version,
+        provider=config.settings.llm.provider,
+        model=config.settings.llm.model,
+        context_fingerprint="stale-fingerprint",
+        prompt_hash="stale-cache",
+        source_truth_hash=context.source_truth_hash,
+        status="valid",
+        input_json=context.as_dict(),
+        output_json=_valid_output(),
+        validation_errors=[],
+        evidence_refs=["fact:4"],
+        from_cache=False,
+        cost_inr=0.01,
+    )
+
+    assert ai.cached_job_intelligence_report(conn, config, job_id) is None
 
 
 def test_budget_exhaustion_blocks_before_provider(conn, tmp_path, monkeypatch):

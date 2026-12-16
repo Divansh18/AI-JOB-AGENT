@@ -179,7 +179,7 @@ def score_job(
     yoe_verdict = (signals.get("yoe") or {}).get("verdict", YoeVerdict.UNKNOWN.value)
     adj += getattr(config.yoe_adjustments, yoe_verdict, 0.0)
     if yoe_verdict == YoeVerdict.PENALTY.value:
-        flags.append("3 yrs required")
+        flags.append("preferred experience stretch")
     elif yoe_verdict == YoeVerdict.SOFT_HIGH.value:
         flags.append("4+ yrs preferred")
     elif yoe_verdict == YoeVerdict.STRONG.value:
