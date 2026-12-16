@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -10,6 +10,7 @@ from jobsearch.cli.main import app
 from jobsearch.config.loader import AppConfig
 from jobsearch.config.schemas import CompaniesFile, Filters, LlmSettings, Profile, RankingConfig, Settings, SkillSet
 from jobsearch.domain.application_intelligence import ResumeWordingRequest
+from jobsearch.persistence.db import utcnow
 from jobsearch.domain.application_planner import ApplicationPlan, ApplicationPlanSensitiveField, ApplicationPlanUnresolved
 from jobsearch.domain.candidate import make_answer, make_fact
 from jobsearch.domain.filters import evaluate
@@ -180,7 +181,7 @@ def _seed_candidate(conn) -> None:
 
 def _seed_job(conn, config: AppConfig, *, description: str | None = None, passed: bool = True) -> int:
     source_id = SourceRepo(conn).ensure("manual", "manual")
-    now = datetime(2026, 9, 5, 0, 0, tzinfo=timezone.utc)
+    now = utcnow() - timedelta(days=1)
     jd = description or (
         "Requirements: Python and FastAPI experience. "
         "You will build REST APIs for data integrations and backend workflows. "

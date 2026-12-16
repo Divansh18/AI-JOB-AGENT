@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -116,7 +116,7 @@ def _seed_ranked_job(
     employment_type: str = "full_time",
 ) -> int:
     source_id = SourceRepo(conn).ensure("manual", "manual")
-    now = datetime(2026, 9, 5, 0, 0, tzinfo=timezone.utc)
+    now = utcnow() - timedelta(days=1)
     job = Job(
         fingerprint=f"auto-{company}-{title}-{apply_url}",
         content_hash=f"hash-{company}-{title}-{score}",
