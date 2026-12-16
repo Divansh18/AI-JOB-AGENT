@@ -430,5 +430,32 @@
       "passed": false,
       "rule": "title_role"
     }
+  },
+  {
+    "name": "accounting_apprentice",
+    "title": "Accounting Apprentice (4PM to 1AM IST Shift)",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "general_accountant",
+    "title": "General Accountant",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
+  },
+  {
+    "name": "conversation_quality_analyst",
+    "title": "Conversation Quality Analyst",
+    "expected": {
+      "tier": "excluded",
+      "passed": false,
+      "rule": "title_role"
+    }
   }
 ]

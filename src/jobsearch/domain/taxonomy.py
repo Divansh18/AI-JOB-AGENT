@@ -265,6 +265,8 @@ EXCLUDED_ROLE_PATTERNS = [
     r"\bpresident\b",
     r"\bservice operations?\b",
     r"\bwriter\b",
+    r"\baccount(?:ant|ing)\b",
+    r"\bquality analyst\b",
 ]
 
 # Titles without an engineering head-word are only kept as "ambiguous" when
