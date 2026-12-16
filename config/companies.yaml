@@ -273,6 +273,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 3 postings; e.g. DevRel'
+- name: Composio
+  ats: ashby
+  token: composio
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 33 postings; e.g. Deployed Systems Engineer'
 - name: Confluent
   ats: ashby
   token: confluent
@@ -875,6 +882,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 12 postings; e.g. Customer Support Engineer'
+- name: Pocket FM
+  ats: lever
+  token: pocketfm
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 10 postings; e.g. Audio Engineer'
 - name: Poolside
   ats: ashby
   token: poolside
@@ -1015,6 +1029,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 38 postings; e.g. Strategic Account Executive'
+- name: Sarvam AI
+  ats: ashby
+  token: sarvam
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 45 postings; e.g. Engagement Manager'
 - name: Scale AI
   ats: greenhouse
   token: scaleai
@@ -1050,6 +1071,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 26 postings; e.g. Associate Account Manager'
+- name: Smallest AI
+  ats: ashby
+  token: smallest
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 1 postings; e.g. Software Engineer - Systems and Reliablity'
 - name: Snorkel AI
   ats: greenhouse
   token: snorkelai
