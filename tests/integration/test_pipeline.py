@@ -629,3 +629,23 @@ def test_raw_semantic_score_does_not_depend_on_pool_size(conn, config):
     with_other = _rank_score(conn, config, [a, b])["gh:a"]
 
     assert with_other == pytest.approx(alone)
+
+
+def test_filter_rerun_keeps_status_of_any_job_with_an_application(conn, config):
+    ids = _ingest(conn, [
+        _posting(external_id="gh:fresh", title="Software Engineer",
+                 apply_url="https://acme.example/jobs/f", canonical_url="https://acme.example/jobs/f"),
+        _posting(external_id="gh:old", title="Software Engineer",
+                 apply_url="https://acme.example/jobs/o", canonical_url="https://acme.example/jobs/o"),
+    ])
+    conn.execute("UPDATE jobs SET posted_at='2020-01-01T00:00:00+00:00', first_seen_at='2020-01-01T00:00:00+00:00' "
+                 "WHERE id=?", (ids[1],))
+    JobRepo(conn).set_status(ids[0], "new")
+    JobRepo(conn).set_status(ids[1], "passed_filters")
+    for jid in ids:  # to_apply applications, as the queue creates them
+        ApplicationRepo(conn).create(jid, "to_apply", channel="manual")
+
+    pipeline_service.apply_filters(conn, config, rerun=True)
+
+    assert JobRepo(conn).row(ids[0])["status"] == "new"            # passes filters, still untouched
+    assert JobRepo(conn).row(ids[1])["status"] == "passed_filters"  # now fails (stale), still untouched

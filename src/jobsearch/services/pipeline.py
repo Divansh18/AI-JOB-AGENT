@@ -191,19 +191,23 @@ def apply_filters(conn, config: AppConfig, *, rerun: bool = False) -> StageCount
         filter_repo.clear()
 
     now = datetime.now(timezone.utc)
+    # A job you have an application for, or have applied to / dismissed, keeps
+    # its status no matter how a filter rerun re-evaluates it.
+    pinned = {r["job_id"] for r in conn.execute("SELECT job_id FROM applications")}
     for job in job_repo.all_active(exclude_duplicates=True):
         if not rerun and filter_repo.get(job.id) is not None:
             continue
         result = filter_engine.evaluate(job, config.filters, now=now)
         filter_repo.save(job.id, result, config.filters.version)
+        current = job_repo.row(job.id)["status"]
+        keep_status = job.id in pinned or current in ("applied", "dismissed")
         if result.passed:
             counts.passed_filters += 1
-            if job_repo.row(job.id)["status"] in ("new", "filtered_out"):
+            if not keep_status and current in ("new", "filtered_out"):
                 job_repo.set_status(job.id, "passed_filters")
         else:
             counts.filtered_out += 1
-            # Never overwrite a status the user set (applied/dismissed).
-            if job_repo.row(job.id)["status"] not in ("applied", "dismissed"):
+            if not keep_status:
                 job_repo.set_status(job.id, "filtered_out")
     counts.filter_histogram = filter_repo.rule_histogram()
     Audit(conn).system("filter_complete", passed=counts.passed_filters,
