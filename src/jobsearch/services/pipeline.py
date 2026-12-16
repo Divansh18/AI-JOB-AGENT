@@ -128,9 +128,12 @@ def discover(conn, config: AppConfig, *, only_source: str | None = None,
                 status = "error"
 
             # A job that vanished from a fully fetched board has been closed.
-            # Skipped on partial runs (errors or a per-company limit), so a
-            # failed request never closes live jobs.
-            if status == "ok" and not limit_per_company and adapter.kind == "ats":
+            # Decided per company: only boards whose own fetch succeeded
+            # (company["_ok"] is True) can close jobs, so one 404 never blocks
+            # the others and a failed board never closes anything. An adapter
+            # crash ("error") leaves the board being read half-seen, and a
+            # per-company limit never sees the whole board, so neither closes.
+            if status != "error" and not limit_per_company and adapter.kind == "ats":
                 closed_here = 0
                 for company in companies:
                     if (company.get("ats_type") == adapter.name

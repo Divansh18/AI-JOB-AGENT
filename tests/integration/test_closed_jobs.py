@@ -44,8 +44,8 @@ class FakeBoard:
     name = "greenhouse"
     kind = "ats"
 
-    def __init__(self, board, fail=False):
-        self.board, self.fail = board, fail
+    def __init__(self, board, fail=False, fail_ids=()):
+        self.board, self.fail, self.fail_ids = board, fail, set(fail_ids)
 
     def available(self):
         return True, "fake"
@@ -54,7 +54,7 @@ class FakeBoard:
         for company in ctx.companies:
             if company["ats_type"] != self.name:
                 continue
-            if self.fail:
+            if self.fail or company["id"] in self.fail_ids:
                 company["_ok"] = False
                 report.errors += 1
                 continue
@@ -112,4 +112,46 @@ def test_reposted_job_comes_back(conn, config, monkeypatch, company_id):
     _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1", "gh:2"]}))
     _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1"]}))
     _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1", "gh:2"]}))
+    assert _active_ids(conn) == ["gh:1", "gh:2"]
+
+
+def test_one_failing_board_does_not_block_closing_for_other_companies(conn, config, monkeypatch, company_id):
+    other_id = CompanyRepo(conn).upsert(name="Beta", name_normalized="beta",
+                                        ats_type="greenhouse", ats_token="beta")
+    _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1", "gh:2"], other_id: ["gh:3", "gh:4"]}))
+
+    # Acme's board 404s; Beta's board dropped gh:4.
+    counts = _run(conn, config, monkeypatch,
+                  FakeBoard({other_id: ["gh:3"]}, fail_ids=[company_id]))
+
+    assert counts.errors == 1
+    assert counts.closed_jobs == 1
+    assert _active_ids(conn) == ["gh:1", "gh:2", "gh:3"]  # Acme untouched, gh:4 closed
+
+
+def test_failed_board_itself_never_closes_anything_in_a_mixed_run(conn, config, monkeypatch, company_id):
+    other_id = CompanyRepo(conn).upsert(name="Beta", name_normalized="beta",
+                                        ats_type="greenhouse", ats_token="beta")
+    _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1", "gh:2"], other_id: ["gh:3"]}))
+
+    counts = _run(conn, config, monkeypatch,
+                  FakeBoard({other_id: ["gh:3"]}, fail_ids=[company_id]))
+
+    assert counts.closed_jobs == 0
+    assert _active_ids(conn) == ["gh:1", "gh:2", "gh:3"]
+
+
+def test_adapter_crash_mid_run_closes_nothing(conn, config, monkeypatch, company_id):
+    """An exception while consuming a board leaves that board half-seen."""
+    _run(conn, config, monkeypatch, FakeBoard({company_id: ["gh:1", "gh:2"]}))
+
+    class Crashing(FakeBoard):
+        def fetch(self, ctx, report):
+            for posting in super().fetch(ctx, report):
+                yield posting
+                raise RuntimeError("boom")
+
+    counts = _run(conn, config, monkeypatch, Crashing({company_id: ["gh:1", "gh:2"]}))
+
+    assert counts.closed_jobs == 0
     assert _active_ids(conn) == ["gh:1", "gh:2"]
