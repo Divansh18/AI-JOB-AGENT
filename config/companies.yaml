@@ -147,6 +147,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 3 postings; e.g. Integrated Client Solutions Director'
+- name: Bolna
+  ats: ashby
+  token: bolna
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 11 postings; e.g. AI Solutions Engineer'
 - name: Bounce
   ats: ashby
   token: bounce
@@ -413,6 +420,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 252 postings; e.g. Account Manager - India '
+- name: Ema
+  ats: ashby
+  token: ema
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 41 postings; e.g. Solutions Architect'
 - name: Fig
   ats: ashby
   token: fig
@@ -483,6 +497,11 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 220 postings; e.g. Account Executive - Italy'
+- name: Glean
+  ats: greenhouse
+  token: gleanwork
+  priority: normal
+  active: true
 - name: Greenhouse
   ats: greenhouse
   token: greenhouse
@@ -497,6 +516,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 5 postings; e.g. Associate - Content (Digest)'
+- name: Gushwork
+  ats: lever
+  token: gushwork
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 11 postings; e.g. Account Executive - US Sales'
 - name: Gusto
   ats: greenhouse
   token: gusto
@@ -581,6 +607,13 @@ companies:
   active: true
   verified_at: '2026-09-02'
   notes: 'verified: 33 postings; e.g. Associates and Consultants (2026 Graduates)'
+- name: Kong
+  ats: ashby
+  token: kong
+  priority: normal
+  active: true
+  verified_at: '2026-12-16'
+  notes: 'verified: 132 postings; e.g. Staff Software Engineer, Identity and Access Management'
 - name: Labelbox
   ats: greenhouse
   token: labelbox
