@@ -7,6 +7,7 @@ Personal job discovery, ranking, resume intelligence, application planning, atte
 Implemented stages:
 
 - Phase 0: discover jobs, normalize, dedupe, hard-filter, rank, and generate HTML digests.
+  Jobs that disappear from a fully fetched company board are marked closed and leave the digest; failed or limited fetches never close jobs.
 - Phase 1A-1D: verified Candidate Truth Store, application profile, answer bank, MasterResume ingestion, ResumeVariant persistence, PDF output, and actual one-page PDF page-count validation.
 - Phase 2A-2B: application planner, application queue, human handoff state, and attended Greenhouse/Lever/Ashby autofill with resume upload.
 - Phase 2C: optional grounded LLM job intelligence, answer drafting, resume wording suggestions, review/promotion persistence, provider cache, and cost controls.

@@ -450,6 +450,22 @@ class JobRepo:
         )
         return cur.lastrowid, True
 
+    def close_missing(self, source_name: str, company_id: int,
+                      seen_ids: set[int]) -> int:
+        """Mark a company's jobs as closed when its board no longer lists them.
+
+        Only call this after a complete, successful fetch of that company's
+        board, otherwise a network blip would close live jobs.
+        """
+        rows = self.conn.execute(
+            "SELECT id FROM jobs WHERE is_active=1 AND source_name=? AND company_id=?",
+            (source_name, company_id),
+        ).fetchall()
+        closed = [r["id"] for r in rows if r["id"] not in seen_ids]
+        for job_id in closed:
+            self.conn.execute("UPDATE jobs SET is_active=0 WHERE id=?", (job_id,))
+        return len(closed)
+
     def get(self, job_id: int) -> Job | None:
         row = self.conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         return _row_to_job(row) if row else None

@@ -1015,7 +1015,7 @@ def discover(source: str = typer.Option(None, "--source"),
         limit_per_company=limit_per_company or None)
     console.print(f"[green]fetched[/] {counts.fetched}  "
                   f"new={counts.new_jobs}  updated={counts.updated_jobs}  "
-                  f"errors={counts.errors}")
+                  f"closed={counts.closed_jobs}  errors={counts.errors}")
     for name, info in counts.per_source.items():
         console.print(f"    {name}: {info}")
 
@@ -1048,7 +1048,8 @@ def pipeline_cmd(
     elapsed = time.monotonic() - started
     console.print(
         f"[green]pipeline complete[/] in {elapsed:.1f}s\n"
-        f"    fetched={counts.fetched} new={counts.new_jobs} updated={counts.updated_jobs}\n"
+        f"    fetched={counts.fetched} new={counts.new_jobs} updated={counts.updated_jobs} "
+        f"closed={counts.closed_jobs}\n"
         f"    duplicates={counts.duplicates} filtered_out={counts.filtered_out} "
         f"passed={counts.passed_filters} ranked={counts.ranked} "
         f"freshness_excluded={counts.freshness_excluded} "

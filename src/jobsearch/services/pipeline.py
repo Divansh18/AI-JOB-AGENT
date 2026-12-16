@@ -47,6 +47,7 @@ class StageCounts:
     fetched: int = 0
     new_jobs: int = 0
     updated_jobs: int = 0
+    closed_jobs: int = 0
     duplicates: int = 0
     filtered_out: int = 0
     passed_filters: int = 0
@@ -62,7 +63,8 @@ class StageCounts:
     def as_dict(self) -> dict:
         return {
             "fetched": self.fetched, "new_jobs": self.new_jobs,
-            "updated_jobs": self.updated_jobs, "duplicates": self.duplicates,
+            "updated_jobs": self.updated_jobs, "closed_jobs": self.closed_jobs,
+            "duplicates": self.duplicates,
             "filtered_out": self.filtered_out, "passed_filters": self.passed_filters,
             "ranked": self.ranked, "freshness_excluded": self.freshness_excluded,
             "relevance_excluded": self.relevance_excluded,
@@ -102,6 +104,7 @@ def discover(conn, config: AppConfig, *, only_source: str | None = None,
             run_id = source_repo.start_run(adapter.name)
             report = FetchReport(source=adapter.name)
             new_here = 0
+            seen: dict[int, set[int]] = {}
             ctx = FetchContext(companies=companies, settings=config.settings,
                                limit_per_company=limit_per_company)
             try:
@@ -110,7 +113,9 @@ def discover(conn, config: AppConfig, *, only_source: str | None = None,
                     job.source_id = source_id
                     if job.company_id is None:
                         job.company_id = posting.company_id
-                    _, is_new = job_repo.upsert(job)
+                    job_id, is_new = job_repo.upsert(job)
+                    if job.company_id is not None:
+                        seen.setdefault(job.company_id, set()).add(job_id)
                     if is_new:
                         new_here += 1
                         counts.new_jobs += 1
@@ -121,6 +126,20 @@ def discover(conn, config: AppConfig, *, only_source: str | None = None,
                 report.errors += 1
                 report.error_detail.append(f"{type(exc).__name__}: {exc}")
                 status = "error"
+
+            # A job that vanished from a fully fetched board has been closed.
+            # Skipped on partial runs (errors or a per-company limit), so a
+            # failed request never closes live jobs.
+            if status == "ok" and not limit_per_company and adapter.kind == "ats":
+                closed_here = 0
+                for company in companies:
+                    if (company.get("ats_type") == adapter.name
+                            and company.get("_ok") is True):
+                        closed_here += job_repo.close_missing(
+                            adapter.name, company["id"], seen.get(company["id"], set()))
+                counts.closed_jobs += closed_here
+                if closed_here:
+                    audit.system("jobs_closed", source=adapter.name, count=closed_here)
 
             counts.fetched += report.fetched
             counts.errors += report.errors
@@ -332,6 +351,7 @@ def run_all(conn, config: AppConfig, *, skip_discover: bool = False,
                      include_aggregators=include_aggregators)
         total.fetched, total.new_jobs = d.fetched, d.new_jobs
         total.updated_jobs, total.errors = d.updated_jobs, d.errors
+        total.closed_jobs = d.closed_jobs
         total.per_source = d.per_source
     total.duplicates = dedupe(conn)
     f = apply_filters(conn, config, rerun=rerun)
