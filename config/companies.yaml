@@ -64,12 +64,12 @@ companies:
   verified_at: '2026-09-02'
   notes: 'verified: 22 postings; e.g. Account Executive, Banking & Credit Unions'
 - name: Amplitude
-  ats: greenhouse
+  ats: ashby
   token: amplitude
   priority: normal
   active: true
-  verified_at: '2026-09-02'
-  notes: 'verified: 35 postings; e.g. Emerging Account Executive (India)'
+  verified_at: '2026-12-16'
+  notes: 'verified: 50 postings; e.g. Staff Software Engineer - iOS SDK  (moved from greenhouse)'
 - name: Anchorage Digital
   ats: lever
   token: anchorage
@@ -92,12 +92,12 @@ companies:
   verified_at: '2026-09-02'
   notes: 'verified: 577 postings; e.g. Account Executive, AI Native'
 - name: Anyscale
-  ats: lever
+  ats: ashby
   token: anyscale
   priority: normal
   active: true
-  verified_at: '2026-09-02'
-  notes: 'verified: 1 postings; e.g. We have moved our Careers Page to: https://jobs.ashbyhq.com/'
+  verified_at: '2026-12-16'
+  notes: 'verified: 24 postings; e.g. Software Engineer, Ray Core (moved from lever)'
 - name: Arize AI
   ats: greenhouse
   token: arizeai
@@ -617,12 +617,12 @@ companies:
   verified_at: '2026-09-02'
   notes: 'verified: 49 postings; e.g. Backend Engineer, Flag Delivery'
 - name: Ledger
-  ats: lever
+  ats: ashby
   token: ledger
   priority: normal
   active: true
-  verified_at: '2026-09-02'
-  notes: 'verified: 1 postings; e.g. Local Market Outreach - Australia'
+  verified_at: '2026-12-16'
+  notes: 'verified: 15 postings; e.g. Staff Mechanical Engineer (moved from lever)'
 - name: Linear
   ats: ashby
   token: linear
