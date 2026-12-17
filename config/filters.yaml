@@ -5,7 +5,7 @@
 # a signal is missing, the job is KEPT. Missing a good role costs far more
 # than reading a bad card.
 
-version: 3
+version: 4
 
 titles:
   include_tiers: [core_swe, stack, ai]
@@ -16,8 +16,9 @@ titles:
 experience:
   # Graded, not binary. See domain/extract.py:
   #   fresher/graduate/0-1/0-2/1+/1-2 required -> strong
-  #   required minimum >1 year                    -> hard_high
-  #   2-3 preferred-only                          -> penalty
+  #   required minimum 2 years                    -> ok (kept, no bonus)
+  #   required minimum 3+ years                   -> hard_high
+  #   3 preferred-only                            -> penalty
   #   4+  preferred -> soft_high  (kept, large ranking penalty)
   #   hard_high      -> excluded here
   exclude_verdicts: [hard_high]

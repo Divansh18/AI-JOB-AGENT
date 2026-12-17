@@ -35,9 +35,15 @@ def test_fresher_cue_overrides_high_requirement():
     assert extract_yoe(text).verdict == YoeVerdict.STRONG
 
 
-def test_range_with_two_year_required_minimum_is_too_high():
+def test_range_with_two_year_required_minimum_is_kept_without_bonus():
     r = extract_yoe("2-6 years of experience required")
     assert r.required_min == 2
+    assert r.verdict == YoeVerdict.OK
+
+
+def test_range_with_three_year_required_minimum_is_too_high():
+    r = extract_yoe("3-6 years of experience required")
+    assert r.required_min == 3
     assert r.verdict == YoeVerdict.HARD_HIGH
 
 
@@ -48,7 +54,7 @@ def test_required_range_with_entry_minimum_under_two_is_accepted_but_not_always_
 
 
 def test_fresher_language_does_not_override_real_required_minimum():
-    result = extract_yoe("Freshers may apply, but this role requires minimum 2 years of experience.")
+    result = extract_yoe("Freshers may apply, but this role requires minimum 3 years of experience.")
     assert result.verdict == YoeVerdict.HARD_HIGH
 
 

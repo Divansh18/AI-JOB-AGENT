@@ -23,7 +23,8 @@ class YoeVerdict(str, Enum):
     """Graded experience verdict.
 
     Deliberately graded rather than binary. For the current early-career
-    profile, a required entry bar above one year is a hard exclusion.
+    profile (~1.5 years incl. founder work), a required minimum of 3+ years
+    is a hard exclusion; up to 2 years is kept.
     """
 
     UNKNOWN = "unknown"          # nothing stated -> keep, no adjustment
@@ -31,7 +32,7 @@ class YoeVerdict(str, Enum):
     OK = "ok"                    # acceptable but less targeted, no bonus
     PENALTY = "penalty"          # preferred-only stretch, ranking penalty
     SOFT_HIGH = "soft_high"      # 4+ but only preferred -> keep, big penalty
-    HARD_HIGH = "hard_high"      # required minimum >1 -> filter out
+    HARD_HIGH = "hard_high"      # required minimum >=3 -> filter out
 
 
 NUMBER_WORDS = {
@@ -143,8 +144,9 @@ def extract_yoe(text: str, *, window: int = 90) -> YoeAnalysis:
 
     Grading policy for the current early-career profile:
         fresher/0-1/0-2/1+/1-2 required -> STRONG
-        required minimum >1              -> HARD_HIGH
-        2-3 preferred-only               -> PENALTY
+        required minimum 2               -> OK (kept, no bonus)
+        required minimum >=3             -> HARD_HIGH
+        3 preferred-only                 -> PENALTY
         4+ preferred-only                -> SOFT_HIGH
         nothing stated                   -> UNKNOWN
     """
@@ -207,12 +209,12 @@ def extract_yoe(text: str, *, window: int = 90) -> YoeAnalysis:
         )
         if required_min <= 1 and (max_for_entry_bar is None or max_for_entry_bar <= 2):
             verdict = YoeVerdict.STRONG
-        elif required_min <= 1:
+        elif required_min <= 2:
             verdict = YoeVerdict.OK
         else:
             verdict = YoeVerdict.HARD_HIGH
     elif preferred_min is not None:
-        if preferred_min <= 1:
+        if preferred_min <= 2:
             verdict = YoeVerdict.OK
         elif preferred_min <= 3:
             verdict = YoeVerdict.PENALTY

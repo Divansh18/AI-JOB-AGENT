@@ -115,8 +115,9 @@ Experience gate:
 | Fresher, graduate, entry-level | keep and prefer |
 | 0-1, 0-2, 1 year, 1+, 1-2 years required | keep and prefer |
 | No explicit experience requirement | keep as unknown |
-| 2+ years preferred only | keep as stretch |
-| Required minimum above one year | exclude |
+| 2 years required (2, 2+, 2-3, 2-5) | keep (no bonus) |
+| 3 years preferred only | keep as stretch |
+| Required minimum 3+ years | exclude |
 | Senior/Staff/Principal/Lead/Manager/Director | exclude |
 
 Target role families include Software Engineer/SDE I, Backend, Frontend, Full Stack, AI/LLM Software Engineer, Integration Engineer, Solutioning Engineer, Automation Engineer, Forward Deployed Engineer, and carefully gated Founding Engineer roles.

@@ -33,7 +33,7 @@ def test_rule_fires(filters, rule, job_kwargs):
 
 
 def test_yoe_hard_high_excludes_but_penalty_does_not(filters):
-    """Required minimums above one year are excluded for this profile."""
+    """Required minimums of 3+ years are excluded for this profile."""
     excluded = make_job(description_text=LONG + " Requires 6+ years of experience.")
     assert not evaluate(excluded, filters).passed
     assert "yoe_hard_high" in evaluate(excluded, filters).rules_failed
@@ -66,12 +66,21 @@ def test_early_career_experience_wordings_are_kept(filters, text):
     "Minimum 2 years of software engineering experience required.",
     "2+ years of software engineering experience required.",
     "2-3 years of software engineering experience required.",
-    "2-4 years of software engineering experience required.",
     "2-5 years of software engineering experience required.",
+])
+def test_required_minimum_of_two_years_is_kept(filters, text):
+    result = evaluate(make_job(description_text=LONG + text), filters)
+    assert result.passed
+    assert "yoe_hard_high" not in result.rules_failed
+
+
+@pytest.mark.parametrize("text", [
+    "Minimum 3 years of software engineering experience required.",
+    "3-5 years of software engineering experience required.",
     "3+ years of software engineering experience required.",
     "You must have at least three years of Python experience.",
 ])
-def test_required_minimum_above_one_year_is_rejected(filters, text):
+def test_required_minimum_of_three_or_more_years_is_rejected(filters, text):
     result = evaluate(make_job(description_text=LONG + text), filters)
     assert not result.passed
     assert "yoe_hard_high" in result.rules_failed
@@ -86,7 +95,7 @@ def test_required_experience_gate_applies_to_adjacent_target_profiles(filters, t
     result = evaluate(
         make_job(
             title=title,
-            description_text=LONG + "Minimum 2 years of software engineering experience required.",
+            description_text=LONG + "Minimum 3 years of software engineering experience required.",
         ),
         filters,
     )
@@ -94,9 +103,9 @@ def test_required_experience_gate_applies_to_adjacent_target_profiles(filters, t
     assert "yoe_hard_high" in result.rules_failed
 
 
-def test_preferred_two_years_is_kept_as_stretch(filters):
+def test_preferred_three_years_is_kept_as_stretch(filters):
     result = evaluate(
-        make_job(description_text=LONG + "Two years of software engineering experience preferred."),
+        make_job(description_text=LONG + "Three years of software engineering experience preferred."),
         filters,
     )
     assert result.passed

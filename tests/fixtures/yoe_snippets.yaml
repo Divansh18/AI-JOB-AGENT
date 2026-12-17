@@ -1,8 +1,8 @@
 # Labelled YOE fixtures. Each case asserts the graded verdict from the
 # approved policy for the current early-career profile:
 #   fresher/graduate/0-1/0-2/1+/1-2 required -> strong
-#   required minimum >1 -> hard_high
-#   2-3 preferred-only -> penalty | 4+ preferred -> soft_high | none -> unknown
+#   required minimum 2 -> ok; required minimum >=3 -> hard_high
+#   3 preferred-only -> penalty | 4+ preferred -> soft_high | none -> unknown
 cases:
   - {text: "Fresher software engineers are welcome.", verdict: strong}
   - {text: "Graduate Software Engineer role for recent BCA graduates.", verdict: strong}
@@ -14,17 +14,17 @@ cases:
   - {text: "1 year of software engineering experience required.", verdict: strong}
   - {text: "1+ years of professional experience required.", verdict: strong}
   - {text: "1-2 years of backend development experience.", verdict: strong}
-  - {text: "At least 2 years of backend development experience.", verdict: hard_high}
-  - {text: "Minimum 2 years of backend development experience.", verdict: hard_high}
-  - {text: "2+ years of professional software engineering experience required.", verdict: hard_high}
-  - {text: "2-3 years of experience building web applications.", verdict: hard_high}
-  - {text: "2 to 4 years of experience building web applications.", verdict: hard_high}
-  - {text: "2–5 years of experience building web applications.", verdict: hard_high}
+  - {text: "At least 2 years of backend development experience.", verdict: ok}
+  - {text: "Minimum 2 years of backend development experience.", verdict: ok}
+  - {text: "2+ years of professional software engineering experience required.", verdict: ok}
+  - {text: "2-3 years of experience building web applications.", verdict: ok}
+  - {text: "2 to 4 years of experience building web applications.", verdict: ok}
+  - {text: "2–5 years of experience building web applications.", verdict: ok}
   - {text: "Minimum of 3 years of professional software development experience required.", verdict: hard_high}
   - {text: "3+ years of hands-on engineering experience is required.", verdict: hard_high}
   - {text: "You must have at least three years of Python experience.", verdict: hard_high}
   - {text: "3+ years of experience preferred, but not required.", verdict: penalty}
-  - {text: "2 years of experience would be nice to have.", verdict: penalty}
+  - {text: "2 years of experience would be nice to have.", verdict: ok}
   - {text: "Ideally you bring 3 years of relevant experience.", verdict: penalty}
   - {text: "5+ years of experience is a plus.", verdict: soft_high}
   - {text: "8 years of distributed systems experience preferred.", verdict: soft_high}
